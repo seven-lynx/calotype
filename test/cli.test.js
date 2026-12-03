@@ -55,9 +55,9 @@ test('--version prints the version and nothing else', async () => {
 
 test('a verb that is not implemented is not a verb', async () => {
   const { streams, err } = capture();
-  // `expand` is S7 backlog and named by no step: every verb in the table runs, which is the point.
-  assert.equal(await main(['expand'], streams), 2);
-  assert.match(err.join('\n'), /not a verb: expand/);
+  // `critic` is S7 backlog and named by no step: every verb in the table runs, which is the point.
+  assert.equal(await main(['critic'], streams), 2);
+  assert.match(err.join('\n'), /not a verb: critic/);
 });
 
 test('init provisions the project and exits 0', async (t) => {

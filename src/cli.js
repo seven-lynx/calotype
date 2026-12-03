@@ -17,6 +17,7 @@ import { eject } from './control.js';
 import { doctor } from './doctor.js';
 import { createComfy } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
+import { expand } from './expand.js';
 import { exportEdition, runCsv, verifyEdition } from './evidence.js';
 import { init } from './init.js';
 import { plan } from './plan.js';
@@ -41,6 +42,9 @@ usage
         [--profile NAME]
   calotype plan [--template NAME]     what the edition would be: images, seeds and minutes
         [--vars NAME]                 (default: the only template and grid in the project)
+  calotype expand [--template NAME]   each row's sentence, lengthened by the text model
+        [--vars NAME]                 (the same two names plan reads)
+        [--out FILE]                  (default: prompts/<template>--<vars>.md)
   calotype run [--template NAME]      the edition, one image at a time, as the log records it
         [--vars NAME]                 (the same template and grid plan prices)
         [--limit N]                   a prefix of the edition - one row before the whole grid
@@ -71,6 +75,7 @@ a project holds
   profiles/NAME.json  model files, size, steps, licence, expected VRAM
   templates/*.md      a prompt family, with frontmatter
   vars/*.csv          the grid a template is expanded over
+  prompts/*.md        what expand wrote - one heading per grid row, and the sentence under it
   runs/<stamp>/       run.json, events.jsonl, images/ - never committed
                       and run.csv, once the log is folded into a spreadsheet
 
@@ -149,6 +154,23 @@ export async function main(
         config,
         template: typeof opts.template === 'string' ? opts.template : '',
         vars: typeof opts.vars === 'string' ? opts.vars : '',
+      });
+      printLines(streams.out, result.lines);
+      return result.code;
+    }
+
+    if (verb === 'expand') {
+      // The one verb that spends a model instead of the card: one chat call per grid row and one page
+      // under `prompts/`. No clock and no journal, because it opens no run - and the `fetch` is the one
+      // `doctor` probes with, so the suite answers a sidecar that is not installed.
+      const config = readConfig(root);
+      const result = await expand({
+        root,
+        config,
+        fetch: deps.fetch ?? globalThis.fetch,
+        template: typeof opts.template === 'string' ? opts.template : '',
+        vars: typeof opts.vars === 'string' ? opts.vars : '',
+        out: typeof opts.out === 'string' ? opts.out : '',
       });
       printLines(streams.out, result.lines);
       return result.code;

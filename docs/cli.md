@@ -20,7 +20,8 @@ section below says which of these its verb can return.
 Four things hold for every verb. It takes `--help`/`-h` and `--version`/`-v` without reading anything
 else. It operates on `CALOTYPE_ROOT` when that is set, and on the working directory otherwise. A
 boolean flag takes `=true|false|1|0`, and any other word is a plan error naming the flag. And nothing
-writes outside `runs/` except `init` and `export`, the second only where `--out` says.
+writes outside `runs/` except `init` (the project's own files), `expand` (a page under `prompts/`, or
+where `--out` says) and `export` (where `--out` says).
 
 ## calotype init
 
@@ -90,6 +91,46 @@ in the sentence, because a PNG compresses and a rounded number is not a measurem
 - Exits 0, or 3 (no template, no grid, a placeholder with no column, a `count:` that is not 1 or
   more, a profile that cannot be loaded).
 - Writes nothing, opens no socket and reads no clock. A plan printed twice prints the same bytes.
+
+
+## calotype expand
+
+```powershell
+calotype expand [--template NAME] [--vars NAME] [--out FILE]
+```
+
+The terse prompt a grid row makes, lengthened by the model `ollama.textModel` names - `qwen3:8b` by
+default. One chat call per row, and then one page:
+
+```
+expand  templates/smoke.md x vars/example.csv at qwen3:8b - 2 rows
+
+row  words  name
+1    38     a matte black coffee tumbler
+2    41     oak desk
+
+wrote   prompts/smoke--example.md
+```
+
+The page is `# templates/smoke.md x vars/example.csv`, then one `## <row name>` heading with the
+longer sentence under it, in grid order. It is a draft to edit: the headings are the grid's, the
+sentence is the model's, and neither is a ruled prompt.
+
+The instruction the model is given is `prompts.md` in five sentences - keep the named things in the
+order they appear, describe what is in the frame instead of what to leave out, add no quality tag and
+no artist. It is guidance and not a check: nothing here refuses over what the model wrote, and
+`calotype plan` is still the verb that warns about a sentence.
+
+- `--template NAME`, `--vars NAME` - the same choice `plan` makes, from the same files, refused in the
+  same words.
+- `--out FILE` - where the page lands, relative to the project or absolute. The default is
+  `prompts/<template>--<vars>.md`, so a second grid writes `prompts/smoke--second.md` and cannot
+  overwrite the first page. A directory is refused.
+- Exits 0, 2 (the sidecar is down, answered 5xx, or answered nothing usable) or 3 (no template, no
+  grid, a placeholder with no column, a `calotype.json` that emptied `ollama.url` or
+  `ollama.textModel`, `--out` naming a directory).
+- Writes `prompts/<template>--<vars>.md`, or the file `--out` names, and nothing else. It opens no run
+  and appends no event: a page is not a record of an image, and `plan` still prices the images.
 
 
 ## calotype run

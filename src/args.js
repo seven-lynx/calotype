@@ -64,6 +64,11 @@ export const VERB_FLAGS = {
   // `plan` declares no booleans and two values, so `plan --nope` is refused rather than read and
   // forgotten: a verb that ignores a flag is a verb that reported on a project nobody asked about.
   plan: { booleans: [], values: ['template', 'vars'] },
+  // `expand` asks the sidecar for one longer sentence per grid row, so it reads the two names `plan`
+  // reads - the same edition, chosen the same way - and `--out`, which is where the page lands when
+  // `prompts/<template>--<vars>.md` is not the place the person wants it. No `--limit` and no
+  // `--count`: a count is how many images a row renders, and this verb writes one sentence per row.
+  expand: { booleans: [], values: ['template', 'vars', 'out'] },
   // A document and a table are two renderings of one report, so `--json` is a boolean beside them
   // and not a third verb; `--run` names one run out of the ones in `runs/`.
   status: { booleans: ['json'], values: ['run'] },

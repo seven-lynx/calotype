@@ -73,8 +73,12 @@ function stemOf(given, kind) {
  * directory holding two templates is not a default, it is a question, and the refusal names both
  * candidates and the flag that answers it. With a flag, a name nobody wrote lists what exists -
  * `have: none in templates/` is a place a person can go, and `ENOENT` is not.
+ *
+ * `expand` resolves its two names through this same function, so a path in `--template` and two
+ * templates with no flag are refused in one sentence for both verbs. A second chooser here would
+ * agree with this one until the first time either was edited.
  */
-function choose({ dir, kind, name }) {
+export function choose({ dir, kind, name }) {
   const ext = EXTENSIONS[kind];
   const relative = kind === 'template' ? TEMPLATES_DIR : VARS_DIR;
   const known = listNames(dir, ext);

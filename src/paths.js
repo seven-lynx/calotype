@@ -27,6 +27,7 @@ export const TEMPLATES_DIR = 'templates';
 export const VARS_DIR = 'vars';
 export const PROFILES_DIR = 'profiles';
 export const GRAPHS_DIR = 'graphs';
+export const PROMPTS_DIR = 'prompts';
 
 export function runsDir(root = process.cwd()) {
   return path.join(root, RUNS_DIR);
@@ -89,6 +90,19 @@ export function profilesDir(root = process.cwd()) {
 
 export function graphsDir(root = process.cwd()) {
   return path.join(root, GRAPHS_DIR);
+}
+
+export function promptsDir(root = process.cwd()) {
+  return path.join(root, PROMPTS_DIR);
+}
+
+/**
+ * `prompts/<template>--<vars>.md`: named for both stems, so a second grid cannot overwrite the page a
+ * first one wrote. It sits beside the template and the grid rather than under `runs/`, because it is
+ * the operator's draft and not a record of anything that happened.
+ */
+export function promptPath(root, template, vars) {
+  return path.join(promptsDir(root), `${template}--${vars}.md`);
 }
 
 /**

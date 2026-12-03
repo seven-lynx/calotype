@@ -36,6 +36,8 @@ something (or a bug in this tool), and 4 is a stop you asked for. `docs/cli.md` 
 | `runs/<stamp>/images/0002__...png is missing, and the log calls step 0002 done - export copies a whole edition or none of it` | the log says the step happened and the file is not on disk, so the edition is a hole | restore the file, or export a run that is whole |
 | `no step in runs/<stamp>/ is done, and there is nothing to export yet` | no image in that run is one the log calls done | finish it with `calotype resume`, then export |
 | `no runs in runs/ - a run writes one under its stamp, and there is nothing to export yet` | the project holds no run at all, in the wording `export` and `verify` give the refusal | `calotype run`, then the verb again |
+| `--out takes a file, not a directory: drafts` | `expand` writes one page, and `--out` names that page; a directory would be renamed over rather than filled | name a file: `--out drafts/smoke.md` |
+| `calotype.json names no ollama.textModel` | `expand` has to ask a model for the longer sentence, and the project file emptied the key | set `ollama.textModel`, or delete the line and take the default `qwen3:8b` |
 
 ## exit 2 - the machine
 
@@ -48,6 +50,9 @@ something (or a bug in this tool), and 4 is a stop you asked for. `docs/cli.md` 
 | `runs/<stamp> cannot be created` | the directory cannot be written: permissions, a read-only drive, no space | fix the path or the drive |
 | `runs/<stamp>/images/0002__...png cannot be read: EACCES: permission denied` | the file is there and the machine will not hand it over, so `verify` reports the machine rather than a bad image | fix the permission or the drive, then run it again |
 | `not a verb: runn` | the first word is not a verb | `calotype help` |
+| `ollama unreachable at http://127.0.0.1:11434/api/chat: fetch failed` | Ollama is not running, and `expand` is the verb that needs it - `doctor --live` only probes it | start Ollama, then `ollama pull qwen3:8b` (see `install.md`) |
+| `ollama answered 500 at /api/chat` | the sidecar is up and refused; the body usually says `model not found` | `ollama pull` the model `ollama.textModel` names, or point the key at one you have |
+| `ollama answered the row at vars/example.csv:2 (oak desk) with an empty sentence` | the model answered with whitespace, and a heading with nothing under it is not a prompt | run it again, or name a larger `ollama.textModel` |
 
 ## exit 1 - a check found something
 

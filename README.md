@@ -59,6 +59,7 @@ calotype.json          engine url, ComfyUI home, ollama url, default profile
 profiles/*.json        model files, size, steps, licence, expected VRAM
 templates/*.md         a prompt family, with frontmatter
 vars/*.csv             the grid a template is expanded over
+prompts/*.md           what expand wrote - one heading per grid row, and the longer sentence
 runs/<stamp>/          run.json, events.jsonl, images/ - never committed, and run.csv once folded
 ```
 
@@ -81,6 +82,7 @@ Every verb `calotype help` lists works, and a verb appears there only once it do
 | `init` | writes the config, one profile, one template, one grid and the graph the profile names |
 | `doctor` | says what is missing before a run, offline; `--live` probes the engine and Ollama too |
 | `plan` | prices an edition from the template, the grid and the profile, opening no socket |
+| `expand` | lengthens each grid row's sentence with Ollama, and writes the pages under `prompts/` |
 | `run` | renders the edition one image at a time, appending to the log as it goes |
 | `resume` | finishes the steps a run's log does not call done, at the seeds it recorded |
 | `status` | prints the fold of a run's log, with `--json` for a script |
@@ -90,8 +92,8 @@ Every verb `calotype help` lists works, and a verb appears there only once it do
 | `eject` | unloads the models and prints the GiB the engine reports as freed |
 | `help` | the whole surface on one screen |
 
-S7 (`ollama`, `expand`, `critic`) and the npm release are not
-built and are not promised. What comes next is kept in a local plan record beside the working tree,
+`critic` and the npm release are not built and are not promised. What comes next is kept in a local
+plan record beside the working tree,
 deliberately not part of this repository: stages, acceptance criteria and the defects in the code
 that exists are working notes, and a public tree carries claims rather than drafts.
 
