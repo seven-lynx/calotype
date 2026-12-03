@@ -34,7 +34,7 @@ prompt into a full one, and review a finished batch with a vision model. See
 Node 22 or newer, and nothing else to install for the CLI itself.
 
 ```powershell
-npm install --global calotype
+npm install --global .
 ```
 
 Rendering needs an engine on the machine. ComfyUI is not bundled, is not a dependency, and is

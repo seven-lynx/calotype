@@ -184,6 +184,28 @@ test('the README docs table links every page in docs/', () => {
 });
 
 
+// The Install block is the first command a reader runs, so it has to be one this tree can answer.
+// The registry has no `calotype` package - `npm view calotype version` exits 1 with E404 - while
+// `package.json` names `src/cli.js` as the `calotype` bin, so `npm install --global .` installs the
+// command from a clone and `npm install --global calotype` sends the reader to a name nobody owns.
+const INSTALL = '## Install';
+
+test('the README Install block names a command this tree can run', () => {
+  const body = section(file('README.md'), INSTALL);
+  assert.notEqual(body.trim(), '', 'README.md has no `## Install` section');
+  assert.match(
+    body,
+    /npm install --global \./,
+    'the README Install block does not name `npm install --global .`, which is the only install a clone can do today',
+  );
+  assert.doesNotMatch(
+    body,
+    /npm install --global calotype/,
+    'the README Install block sends a reader to `npm install --global calotype`, and the registry has no such package',
+  );
+});
+
+
 // The run section is where a reader looks for what a run leaves behind, and the spreadsheet is not
 // one of them: `calotype run.csv` folds the log after the fact. A page that lists the directory and
 // stops at `images/` leaves the fifth file to be discovered by `help`.
