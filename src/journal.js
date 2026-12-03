@@ -10,9 +10,10 @@
 // would be a second log inside the log, and the fold could not tell an event that was never
 // written from one that was written twice.
 
-import { closeSync, existsSync, fsyncSync, openSync, readSync, statSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, readSync, statSync, writeSync } from 'node:fs';
 
 import { realClock } from './clock.js';
+import { EnvironmentError, PlanError } from './errors.js';
 
 /** The `v` every event carries. Bumped only when a line's meaning changes under its old shape. */
 export const EVENT_VERSION = 1;
@@ -58,6 +59,87 @@ function endsUnterminated(file) {
   } finally {
     closeSync(fd);
   }
+}
+
+/**
+ * A line the reader could not make an event of. The final line is the one a kill can tear, and a
+ * torn line is a `warn` rather than a failure: the run before it is still the record of what
+ * happened, and refusing to read the log would lose all of it to the last half-written byte.
+ *
+ * Any other line that is not an event is the log having been edited, or written by something that
+ * was not this tool, and it says so - the fold goes on, because the events around it are still true.
+ */
+function unreadable(where, line, final) {
+  return final
+    ? {
+        kind: 'torn',
+        line,
+        message: `${where}:${line} is not a whole line - a kill lands mid-write, so it is dropped and the run before it is what the log says`,
+      }
+    : {
+        kind: 'line',
+        line,
+        message: `${where}:${line} is not an event - the log was edited, or written by something else`,
+      };
+}
+
+/**
+ * The log on disk as events, with what reading it could not make of. `where` is the path a person
+ * should be shown: `runs/<stamp>/events.jsonl`, not the absolute one, because the message is read in
+ * the project and not in a stack trace.
+ *
+ * A missing log is a plan error and not an empty report: a run writes its log before its first
+ * image, so a run directory without one is a directory nobody may call a run. A log that exists and
+ * cannot be read is the machine's problem, and exits 2.
+ */
+export function readEvents(file, { where = file } = {}) {
+  let text;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      throw new PlanError(
+        `${where} is missing - a run writes its log before its first image, so a directory without one is not a run`,
+      );
+    }
+    throw new EnvironmentError(`${where} cannot be read: ${error.message}`);
+  }
+
+  const lines = text.split('\n');
+  // The newline that ends the last line is not a line: every append writes one, so the split always
+  // leaves an empty tail and counting it would invent a torn line on a log that is whole.
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+
+  const events = [];
+  const warnings = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = index + 1;
+    const final = index === lines.length - 1;
+    let event;
+    try {
+      event = JSON.parse(lines[index]);
+    } catch {
+      warnings.push(unreadable(where, line, final));
+      continue;
+    }
+    if (event === null || typeof event !== 'object' || Array.isArray(event)) {
+      warnings.push(unreadable(where, line, final));
+      continue;
+    }
+    if (event.v !== EVENT_VERSION) {
+      // A version this reader does not know is a line it must not guess at. It is skipped, and it
+      // is named: folding half an event is how a count ends up one image short with no explanation.
+      warnings.push({
+        kind: 'version',
+        line,
+        message: `${where}:${line} is v ${JSON.stringify(event.v)}, and this reader knows v ${EVENT_VERSION} - skipped`,
+      });
+      continue;
+    }
+    events.push(event);
+  }
+
+  return { events, warnings };
 }
 
 /**

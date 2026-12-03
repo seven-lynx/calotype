@@ -44,10 +44,14 @@ const eventish = fc
     return event;
   });
 
-/** A log: the events above, numbered in order, which is the only part of `seq` a fold reads. */
+/**
+ * A log: the events above, each with a `seq` drawn rather than counted, so a draw covers a hole in
+ * the numbering and a line that arrives out of order as well as a tidy log. The fold reports those
+ * as warnings, and a warning about a cut must not depend on where the log was cut.
+ */
 const log = fc
-  .array(eventish, { maxLength: 40 })
-  .map((events) => events.map((event, index) => ({ ...event, seq: index + 1 })));
+  .array(fc.tuple(eventish, fc.integer({ min: 1, max: 12 })), { maxLength: 40 })
+  .map((pairs) => pairs.map(([event, seq]) => ({ ...event, seq })));
 
 test('folding a log in two halves is folding it whole, over 200 cases', () => {
   let cases = 0;

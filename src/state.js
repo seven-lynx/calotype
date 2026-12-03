@@ -40,6 +40,7 @@ export function emptyState(warnings = []) {
     },
     steps: {},
     counts: { planned: 0, done: 0, failed: 0, skipped: 0, underway: 0, pending: 0 },
+    lastSeq: 0,
     nextSeq: 1,
     warnings: [...warnings],
   };
@@ -53,9 +54,45 @@ function copy(state) {
     run: { ...state.run },
     steps,
     counts: { ...state.counts },
+    lastSeq: state.lastSeq,
     nextSeq: state.nextSeq,
     warnings: [...state.warnings],
   };
+}
+
+/**
+ * `seq` is the log's own account of its order, so a hole in it is the log saying it was edited. It
+ * is reported and not repaired: the fold cannot know whether the missing line said `step.done` or
+ * nothing, and a run that filled the hole in would be inventing an image. Carrying `lastSeq` in the
+ * state is also what keeps the check a fold: the boundary between two halves is compared once.
+ */
+function checkSeq(state, event) {
+  if (!Number.isSafeInteger(event.seq)) return;
+  const last = state.lastSeq;
+  if (last === 0 && event.seq !== 1) {
+    state.warnings.push({
+      kind: 'gap',
+      seq: event.seq,
+      message: `the log starts at seq ${event.seq}, so ${event.seq === 2 ? 'seq 1 was' : `seq 1 to ${event.seq - 1} were`} removed`,
+    });
+  } else if (last > 0 && event.seq < last + 1) {
+    state.warnings.push({
+      kind: 'order',
+      seq: event.seq,
+      message: `seq ${event.seq} comes after seq ${last}: the log was edited, and the fold cannot be trusted`,
+    });
+  } else if (last > 0 && event.seq > last + 1) {
+    const from = last + 1;
+    const to = event.seq - 1;
+    const missing = from === to ? `seq ${from} is` : `seq ${from} to ${to} are`;
+    state.warnings.push({
+      kind: 'gap',
+      seq: event.seq,
+      message: `${missing} missing between seq ${last} and seq ${event.seq}: the log was edited`,
+    });
+  }
+  state.lastSeq = event.seq;
+  if (event.seq + 1 > state.nextSeq) state.nextSeq = event.seq + 1;
 }
 
 /**
@@ -63,9 +100,7 @@ function copy(state) {
  * may be newer than the reader, and a resumed run must not stop on a line it cannot place.
  */
 function apply(state, event) {
-  if (Number.isSafeInteger(event.seq) && event.seq + 1 > state.nextSeq) {
-    state.nextSeq = event.seq + 1;
-  }
+  checkSeq(state, event);
 
   const { type } = event;
   if (type === 'run.start') {

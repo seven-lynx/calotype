@@ -10,8 +10,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { PlanError } from '../src/errors.js';
-import { EVENT_VERSION, localIso, openJournal } from '../src/journal.js';
+import { EVENT_VERSION, localIso, openJournal, readEvents } from '../src/journal.js';
 import { eventsPath, runDir } from '../src/paths.js';
+import { emptyState, fold } from '../src/state.js';
 import { fastClock, makeRoot, remove } from './tree.js';
 
 const STAMP = '2026-12-02T14-31-08-123Z';
@@ -166,4 +167,135 @@ test('a closed journal refuses to append, and closing twice is not a second clos
   assert.equal(journal.isOpen, false);
   assert.throws(() => journal.append({ type: 'run.end' }), /is closed/);
   assert.equal(readFileSync(journal.file, 'utf8'), before);
+});
+
+// Reading is the other half of the seam. The writer can only tear the last line, so the last line
+// is the only one a reader may forgive; a hole in the numbering is the log saying it was edited and
+// the fold says so back instead of guessing what the missing line said.
+
+/** A log written as raw text, so a test can leave the last line half-written or out of order. */
+function logAt(t, text) {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  mkdirSync(runDir(root, STAMP), { recursive: true });
+  const file = eventsPath(root, STAMP);
+  writeFileSync(file, text, 'utf8');
+  return file;
+}
+
+function eventLine(seq, type, extra = {}) {
+  return JSON.stringify({ v: EVENT_VERSION, ts: '2026-12-02T14:31:08.123+01:00', seq, type, ...extra });
+}
+
+test('a half-written last line is a warn, and the run before it still folds', (t) => {
+  const file = logAt(
+    t,
+    [
+      eventLine(1, 'run.start', { planned: 2 }),
+      eventLine(2, 'step.done', { step: 1 }),
+      '{"v":1,"ts":"2026-12-02T14:31',
+    ].join('\n'),
+  );
+
+  const read = readEvents(file, { where: 'runs/x/events.jsonl' });
+  assert.equal(read.events.length, 2);
+  assert.equal(read.warnings.length, 1);
+  assert.equal(read.warnings[0].kind, 'torn');
+  assert.equal(read.warnings[0].line, 3);
+  assert.match(read.warnings[0].message, /runs\/x\/events\.jsonl:3 is not a whole line/);
+
+  const state = fold(read.events, emptyState(read.warnings));
+  assert.equal(state.counts.done, 1);
+  assert.equal(state.counts.pending, 1);
+  assert.equal(state.warnings.length, 1);
+});
+
+test('a whole last line with no newline after it is not a torn line', (t) => {
+  const file = logAt(t, [eventLine(1, 'run.start', { planned: 1 }), eventLine(2, 'step.done', { step: 1 })].join('\n'));
+  const read = readEvents(file);
+  assert.equal(read.events.length, 2);
+  assert.deepEqual(read.warnings, []);
+});
+
+test('a seq that skips a number says the log was edited', (t) => {
+  const file = logAt(
+    t,
+    [eventLine(1, 'run.start', { planned: 5 }), eventLine(2, 'step.done', { step: 1 }), eventLine(3, 'step.done', { step: 2 }), eventLine(5, 'step.done', { step: 4 })].join('\n') + '\n',
+  );
+
+  const read = readEvents(file);
+  const state = fold(read.events, emptyState(read.warnings));
+  assert.equal(state.counts.done, 3);
+  assert.equal(state.warnings.length, 1);
+  assert.equal(state.warnings[0].kind, 'gap');
+  assert.match(state.warnings[0].message, /seq 4 is missing between seq 3 and seq 5/);
+  // Nothing was repaired: seq 4 said something nobody can read now, and step 3 - which no line
+  // named - stays pending, because a fold that guessed would be a run inventing an image.
+  assert.equal(state.steps[3].status, 'pending');
+  assert.equal(state.steps[4].status, 'done');
+  assert.equal(state.nextSeq, 6);
+});
+
+test('a seq that goes backwards is an edit, not a gap', (t) => {
+  const file = logAt(
+    t,
+    [eventLine(1, 'run.start', { planned: 3 }), eventLine(2, 'step.done', { step: 1 }), eventLine(3, 'step.done', { step: 2 }), eventLine(2, 'step.done', { step: 3 })].join('\n') + '\n',
+  );
+
+  const read = readEvents(file);
+  const state = fold(read.events, emptyState(read.warnings));
+  assert.equal(state.warnings.length, 1);
+  assert.equal(state.warnings[0].kind, 'order');
+  assert.match(state.warnings[0].message, /seq 2 comes after seq 3: the log was edited/);
+});
+
+test('a line in the middle that is not an event is named, and the rest still folds', (t) => {
+  const file = logAt(
+    t,
+    [eventLine(1, 'run.start', { planned: 2 }), 'not a line this tool wrote', eventLine(3, 'step.done', { step: 1 })].join('\n') + '\n',
+  );
+
+  const read = readEvents(file, { where: 'runs/x/events.jsonl' });
+  assert.equal(read.events.length, 2);
+  assert.equal(read.warnings.length, 1);
+  assert.equal(read.warnings[0].kind, 'line');
+  assert.equal(read.warnings[0].line, 2);
+
+  // The line that vanished was seq 2, so the fold also says the numbering has a hole in it.
+  const state = fold(read.events, emptyState(read.warnings));
+  assert.deepEqual(
+    state.warnings.map((warning) => warning.kind),
+    ['line', 'gap'],
+  );
+});
+
+test('a log from a version this reader does not know is skipped, not guessed at', (t) => {
+  const file = logAt(
+    t,
+    [eventLine(1, 'run.start', { planned: 2 }), JSON.stringify({ v: 2, seq: 2, type: 'step.done', step: 1 })].join('\n') + '\n',
+  );
+
+  const read = readEvents(file, { where: 'runs/x/events.jsonl' });
+  assert.equal(read.events.length, 1);
+  assert.equal(read.warnings.length, 1);
+  assert.equal(read.warnings[0].kind, 'version');
+  assert.match(read.warnings[0].message, /is v 2, and this reader knows v 1 - skipped/);
+});
+
+test('a run directory with no log is a plan error naming the file, not an empty report', (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  mkdirSync(runDir(root, STAMP), { recursive: true });
+  assert.throws(
+    () => readEvents(eventsPath(root, STAMP), { where: 'runs/x/events.jsonl' }),
+    (error) => error instanceof PlanError && /runs\/x\/events\.jsonl is missing/.test(error.message),
+  );
+});
+
+test('an empty log is no events and no warnings', (t) => {
+  const file = logAt(t, '');
+  const read = readEvents(file);
+  assert.deepEqual(read.events, []);
+  assert.deepEqual(read.warnings, []);
+  assert.equal(fold(read.events, emptyState(read.warnings)).counts.planned, 0);
 });
