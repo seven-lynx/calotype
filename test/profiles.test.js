@@ -4,9 +4,21 @@
 // work is different when it is not.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 
-import { canonical, hashProfile, licenseOf, listProfiles, loadProfile, validateProfile } from '../src/profiles.js';
+import {
+  RENDER_KEYS,
+  SEED_VERSION,
+  canonical,
+  hashProfile,
+  licenseOf,
+  listProfiles,
+  loadProfile,
+  renderSubset,
+  seedPreimage,
+  validateProfile,
+} from '../src/profiles.js';
 import { PROFILE, PROJECT, makeRoot, remove, write } from './tree.js';
 
 test('a profile without steps names the key it is missing', () => {
@@ -33,6 +45,61 @@ test('the hash ignores key order and follows a change that matters', () => {
 test('canonical keeps an array in order, because a seed depends on it', () => {
   assert.notEqual(canonical({ loras: ['a', 'b'] }), canonical({ loras: ['b', 'a'] }));
   assert.equal(canonical({ b: 1, a: 2 }), '{"a":2,"b":1}');
+});
+
+test('RENDER_KEYS is the plan\'s list, and it is not a subset of what a profile must carry', () => {
+  assert.deepEqual(RENDER_KEYS, [
+    'model',
+    'textEncoder',
+    'vae',
+    'width',
+    'height',
+    'steps',
+    'cfg',
+    'sampler',
+    'scheduler',
+    'loras',
+    'seedPolicy',
+  ]);
+  assert.equal(SEED_VERSION, 'seed:v1');
+});
+
+test('the preimage is the version, then the render keys, and nothing else', () => {
+  // Pinned on purpose: `seed` in 05-plan-surface hashes this string into a golden vector, so a
+  // change here has to be a change to `SEED_VERSION` and not a quiet reseed of every edition.
+  assert.equal(
+    seedPreimage({ ...PROFILE, note: 'a sentence nobody renders' }),
+    'seed:v1|{"cfg":1,"height":1024,"model":"flux2-klein-4b-fp8.safetensors","steps":4,"width":1024}',
+  );
+  assert.equal(hashProfile(PROFILE), createHash('sha256').update(seedPreimage(PROFILE)).digest('hex'));
+});
+
+test('a comment moves no seed, and neither does anything a human wrote', () => {
+  const base = hashProfile(PROFILE);
+  assert.equal(hashProfile({ ...PROFILE, note: 'now with one more sentence' }), base);
+  assert.equal(hashProfile({ ...PROFILE, description: 'prose that explains the model' }), base);
+  assert.equal(hashProfile({ ...PROFILE, expect: { vramGb: 12, secPerImage: 4 } }), base);
+  assert.equal(hashProfile({ ...PROFILE, files: ['unet.safetensors'] }), base);
+  assert.equal(hashProfile({ ...PROFILE, name: 'something-else' }), base);
+});
+
+test('a licence is a licence, not a graph: D1 leaves it out of the seed', () => {
+  const base = hashProfile(PROFILE);
+  assert.equal(hashProfile({ ...PROFILE, license: 'non-commercial' }), base);
+  assert.notEqual(licenseOf({ license: 'non-commercial' }).ok, licenseOf(PROFILE).ok);
+});
+
+test('the hash moves for a step count or a weight file, which are the graph', () => {
+  const base = hashProfile(PROFILE);
+  assert.notEqual(hashProfile({ ...PROFILE, steps: 8 }), base);
+  assert.notEqual(hashProfile({ ...PROFILE, model: 'flux2-dev-fp8.safetensors' }), base);
+  assert.notEqual(hashProfile({ ...PROFILE, cfg: 3.5 }), base);
+  assert.notEqual(hashProfile({ ...PROFILE, scheduler: 'karras' }), base);
+});
+
+test('a key a profile does not carry is left out, so an empty list is not an absent one', () => {
+  assert.deepEqual(renderSubset({ ...PROFILE, loras: undefined }), renderSubset(PROFILE));
+  assert.notEqual(hashProfile({ ...PROFILE, loras: [] }), hashProfile(PROFILE));
 });
 
 test('profiles are listed sorted, and only the JSON ones', (t) => {

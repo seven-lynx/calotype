@@ -5,7 +5,8 @@
 // opens before a run is not an answer.
 //
 // The hash is what makes a seed reproducible: change a step count and the seed changes with
-// it, which is the honest behaviour, because a different step count is a different graph.
+// it, which is the honest behaviour, because a different step count is a different graph. Change
+// a comment and nothing moves, which is the other half of the same contract.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -16,6 +17,28 @@ import { profilesDir } from './paths.js';
 
 /** Keys without which a profile cannot describe a render. */
 export const REQUIRED = ['name', 'model', 'width', 'height', 'steps', 'license'];
+
+/**
+ * The keys a seed may depend on: what the graph reads, in the order it reads them, and nothing
+ * a human wrote. `note`, `description`, `expect`, `files`, `name` and `license` are all outside
+ * it - editing a comment must not re-render an edition that a resume would otherwise keep.
+ */
+export const RENDER_KEYS = [
+  'model',
+  'textEncoder',
+  'vae',
+  'width',
+  'height',
+  'steps',
+  'cfg',
+  'sampler',
+  'scheduler',
+  'loras',
+  'seedPolicy',
+];
+
+/** The preimage's version tag. Changing what is hashed is a new version, not a silent reseed. */
+export const SEED_VERSION = 'seed:v1';
 
 /**
  * What each licence permits, in the words `doctor` prints. `ok: false` is not a warning: a
@@ -78,9 +101,28 @@ export function canonical(value) {
   return JSON.stringify(value);
 }
 
-/** The profile hash a seed is derived from. Stable across key order and across a re-read. */
+/**
+ * The part of a profile a render reads, in `RENDER_KEYS` order, with the absent keys left out.
+ * Omitted rather than nulled: a profile that says nothing about `loras` and one that says
+ * `loras: []` are two different graphs, but not saying anything and not saying anything twice
+ * has to hash the same, or every default added to `init` would reseed every existing project.
+ */
+export function renderSubset(profile) {
+  const subset = {};
+  for (const key of RENDER_KEYS) {
+    if (profile[key] !== undefined) subset[key] = profile[key];
+  }
+  return subset;
+}
+
+/** What is hashed: the version, then the subset with its keys sorted. */
+export function seedPreimage(profile) {
+  return `${SEED_VERSION}|${canonical(renderSubset(profile))}`;
+}
+
+/** The profile hash a seed is derived from. Stable across key order, across a re-read, and across prose. */
 export function hashProfile(profile) {
-  return createHash('sha256').update(canonical(profile)).digest('hex');
+  return createHash('sha256').update(seedPreimage(profile)).digest('hex');
 }
 
 export function licenseOf(profile) {
