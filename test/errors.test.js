@@ -6,10 +6,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { main } from '../src/cli.js';
 import { readConfig } from '../src/config.js';
 import { createComfy, EngineError } from '../src/engine/comfyui.js';
 import { EnvironmentError, PlanError } from '../src/errors.js';
 import { loadProfile, validateProfile } from '../src/profiles.js';
+import { fakeEngine } from './fake-engine.js';
 import { PROFILE, PROJECT, makeRoot, remove, write } from './tree.js';
 
 const noFetch = async () => {
@@ -84,3 +86,51 @@ test('a refused fetch is an environment error, and an engine error as well', asy
       error instanceof EnvironmentError && error instanceof EngineError && /engine unreachable/.test(error.message),
   );
 });
+
+// The mapping is `main`'s answer to an error nothing else caught, so these three reach it the way
+// a bug does: from inside a verb, after the verb has started work. A stream is the seam that can
+// throw there without inventing a dependency, and after the first step of this segment there is no
+// reachable `TypeError` left in `src/` to provoke, which is the point of the segment.
+
+test('a PlanError escaping a verb exits 3, and prints no stack', async (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  write(root, { ...PROJECT, 'calotype.json': '{ nope' });
+  const err = [];
+  const streams = { out: () => {}, err: (line = '') => err.push(line) };
+  assert.equal(await main(['doctor'], streams, root, { engine: fakeEngine(), fetch: noFetch }), 3);
+  assert.match(err.join('\n'), /FAIL\s+calotype\.json is not JSON/);
+  assert.equal(/at .*errors\.test\.js/.test(err.join('\n')), false);
+});
+
+test('an EnvironmentError escaping a verb exits 2', async (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  write(root, PROJECT);
+  const err = [];
+  const streams = {
+    out: () => {
+      throw new EnvironmentError('disk full under the project');
+    },
+    err: (line = '') => err.push(line),
+  };
+  assert.equal(await main(['doctor'], streams, root, { engine: fakeEngine(), fetch: noFetch }), 2);
+  assert.match(err.join('\n'), /FAIL\s+disk full under the project/);
+});
+
+test('a TypeError inside a verb exits 1 and puts its first frame on screen', async (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  write(root, PROJECT);
+  const err = [];
+  const streams = {
+    out: () => {
+      throw new TypeError('boom inside the tool');
+    },
+    err: (line = '') => err.push(line),
+  };
+  assert.equal(await main(['doctor'], streams, root, { engine: fakeEngine(), fetch: noFetch }), 1);
+  assert.match(err.join('\n'), /TypeError: boom inside the tool/);
+  assert.match(err.join('\n'), /at .*errors\.test\.js/);
+});
+

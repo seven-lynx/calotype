@@ -15,7 +15,7 @@ import { realClock } from './clock.js';
 import { readConfig } from './config.js';
 import { doctor } from './doctor.js';
 import { createComfy } from './engine/comfyui.js';
-import { PlanError } from './errors.js';
+import { EnvironmentError, PlanError } from './errors.js';
 import { init } from './init.js';
 
 // The grammar moved to `src/args.js` and stays reachable from here: the suite drives `parseArgs`
@@ -58,6 +58,10 @@ function printLines(out, lines) {
  * Exit codes are the contract with a shell and with CI: 0 nothing missing, 1 a check failed,
  * 2 the environment is wrong, 3 the plan is wrong, 4 a budget stop. A verb returns one; only
  * this function sets `process.exitCode`.
+ *
+ * An error nothing caught is mapped from its type and from nothing else: a `PlanError` is the
+ * project (3), an `EnvironmentError` is the machine (2), and anything else is a bug in this tool,
+ * so it exits 1 with its stack, because the person reading it is the one who can report it.
  *
  * Coercion happens first, inside the same `try` as the verbs, so `--live=yes` is a plan error
  * with an exit code instead of a string that compares unequal to `true` and reports a clean
@@ -111,7 +115,9 @@ export async function main(
   } catch (error) {
     streams.err(`FAIL  ${error.message}`);
     if (error instanceof PlanError) return 3;
-    return error instanceof TypeError ? 3 : 1;
+    if (error instanceof EnvironmentError) return 2;
+    streams.err(error.stack ?? String(error));
+    return 1;
   }
 
   streams.err(`not a verb: ${verb}`);
