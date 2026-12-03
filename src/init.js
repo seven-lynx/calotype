@@ -13,13 +13,39 @@ import path from 'node:path';
 import { DEFAULTS } from './config.js';
 import { PROFILES_DIR, TEMPLATES_DIR, VARS_DIR, profilesDir, templatesDir, varsDir } from './paths.js';
 
-/** Apache-2.0, four steps, fits an 8 GiB card: the default has no licence arithmetic in it. */
-const PROFILE = {
-  name: 'klein-4b-fp8',
-  note: 'FLUX.2 klein 4B, Apache-2.0: unrestricted commercial use. Set files to the names your ComfyUI installation has.',
+/**
+ * The three files a graph reads, named the way docs/install.md lays ComfyUI out. They are kept in
+ * one object because `files` is derived from them: a profile whose `files` disagrees with its
+ * `model` is a weights check that passes on a machine with no weights.
+ */
+const WEIGHTS = {
   model: 'flux2-klein-4b-fp8.safetensors',
   textEncoder: 'qwen3-4b-fp8.safetensors',
   vae: 'flux2-vae.safetensors',
+};
+
+/** Where ComfyUI keeps each of those, relative to `engine.home`. */
+const WEIGHT_DIRS = {
+  model: 'models/diffusion_models',
+  textEncoder: 'models/text_encoders',
+  vae: 'models/vae',
+};
+
+/** The `files` a profile needs for `doctor` to be able to fail, derived from the names it carries. */
+function weightFiles(profile) {
+  return Object.entries(WEIGHT_DIRS)
+    .map(([key, dir]) => (profile[key] ? `${dir}/${profile[key]}` : ''))
+    .filter((relative) => relative !== '');
+}
+
+/**
+ * Apache-2.0, four steps, fits an 8 GiB card: the default has no licence arithmetic in it. No
+ * `name` key: the profile is called `klein-4b-fp8` because that is what the file is called, and a
+ * second copy of the name inside the file is a second thing to keep in step.
+ */
+const PROFILE = {
+  note: 'FLUX.2 klein 4B, Apache-2.0: unrestricted commercial use. Set files to the names your ComfyUI installation has.',
+  ...WEIGHTS,
   width: 1024,
   height: 1024,
   steps: 4,
@@ -28,7 +54,7 @@ const PROFILE = {
   scheduler: 'simple',
   license: 'apache-2.0',
   expect: { vramGb: 5, secPerImage: null },
-  files: [],
+  files: weightFiles(WEIGHTS),
 };
 
 const TEMPLATE = `---

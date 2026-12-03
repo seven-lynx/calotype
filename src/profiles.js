@@ -15,8 +15,11 @@ import path from 'node:path';
 import { PlanError } from './errors.js';
 import { profilesDir } from './paths.js';
 
-/** Keys without which a profile cannot describe a render. */
-export const REQUIRED = ['name', 'model', 'width', 'height', 'steps', 'license'];
+/**
+ * Keys without which a profile cannot describe a render. `name` is not one of them: a profile is
+ * named by its file, and a name inside the file can only disagree with it.
+ */
+export const REQUIRED = ['model', 'width', 'height', 'steps', 'license'];
 
 /**
  * The keys a seed may depend on: what the graph reads, in the order it reads them, and nothing
@@ -139,7 +142,12 @@ export function listProfiles(root = process.cwd()) {
     .sort();
 }
 
-/** Load and validate one profile by name, with the file it came from and its hash. */
+/**
+ * Load and validate one profile by name, with the file it came from and its hash. The name is the
+ * file's stem: two profiles cannot share one, because a directory cannot hold one file twice, and
+ * a run's log is read back by the name it was written under. A file that calls itself something
+ * else is a plan error rather than a rename, since both names are then in circulation.
+ */
 export function loadProfile(root, name) {
   const file = path.join(profilesDir(root), `${name}.json`);
   if (!existsSync(file)) {
@@ -154,5 +162,11 @@ export function loadProfile(root, name) {
     throw new PlanError(`profile ${name} is not JSON: ${error.message}`);
   }
   const profile = validateProfile(parsed);
-  return { ...profile, name: profile.name ?? name, file, hash: hashProfile(profile) };
+  if (profile.name !== undefined && profile.name !== name) {
+    throw new PlanError(
+      `profile ${name}: this file is ${name}.json but it calls itself ${JSON.stringify(profile.name)}` +
+        ' - the name is the file\'s, so two profiles cannot share one',
+    );
+  }
+  return { ...profile, name, file, hash: hashProfile(profile) };
 }

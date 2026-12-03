@@ -19,6 +19,7 @@ import {
   seedPreimage,
   validateProfile,
 } from '../src/profiles.js';
+import { PlanError } from '../src/errors.js';
 import { PROFILE, PROJECT, makeRoot, remove, write } from './tree.js';
 
 test('a profile without steps names the key it is missing', () => {
@@ -148,4 +149,32 @@ test('a loaded profile carries its file and its hash', (t) => {
   assert.equal(profile.license, 'apache-2.0');
   assert.equal(profile.hash, hashProfile(PROFILE));
   assert.match(profile.file, /klein-4b-fp8\.json$/);
+});
+
+test('a profile need not carry a name, because the file has one', () => {
+  const { name, ...nameless } = PROFILE;
+  assert.equal(validateProfile(nameless).model, PROFILE.model);
+});
+
+test('a profile is named by its file, not by anything the file says', (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  const { name, ...nameless } = PROFILE;
+  write(root, { ...PROJECT, 'profiles/other.json': `${JSON.stringify(nameless, null, 2)}\n` });
+  const profile = loadProfile(root, 'other');
+  assert.equal(profile.name, 'other');
+  assert.equal(profile.hash, hashProfile(PROFILE), 'a name is not in the render subset either');
+});
+
+test('a name inside the file that disagrees with the file exits 3', (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  write(root, { ...PROJECT, 'profiles/liar.json': `${JSON.stringify(PROFILE, null, 2)}\n` });
+  assert.throws(
+    () => loadProfile(root, 'liar'),
+    (error) =>
+      error instanceof PlanError &&
+      /this file is liar\.json but it calls itself "klein-4b-fp8"/.test(error.message) &&
+      /two profiles cannot share one/.test(error.message),
+  );
 });

@@ -32,6 +32,18 @@ test('init writes what a first doctor can read, and nothing it cannot', (t) => {
   assert.match(result.lines.at(-1), /^next\s+calotype doctor$/);
 });
 
+test('the profile init writes names the weights, so the check can fail on a machine without them', (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  init({ root });
+  const profile = loadProfile(root, 'klein-4b-fp8');
+  assert.deepEqual(profile.files, [
+    'models/diffusion_models/flux2-klein-4b-fp8.safetensors',
+    'models/text_encoders/qwen3-4b-fp8.safetensors',
+    'models/vae/flux2-vae.safetensors',
+  ]);
+});
+
 test('a second init keeps every file and says so', (t) => {
   const root = makeRoot();
   t.after(() => remove(root));
