@@ -18,11 +18,11 @@
 // `fetch`, and the clock is injected too, so a two-minute poll loop and a thirty-minute deadline
 // cost a test nothing.
 //
-// A stop is a boundary and not a kill (D3): a SIGINT, or a `.pause` file in the run's own directory,
-// is read between two images, so the image in flight is written with its event and the log ends on a
-// `run.pause` or a `run.abort` that this loop wrote. A paused run exits 0 and is a `resume`; an
-// aborted one exits 4, and its log is a `resume` too - the difference is whether the operator meant
-// it, not whether the edition is finished.
+// A stop is a boundary and not a kill (D3): a SIGINT, a `.pause` file in the run's own directory, or
+// `--max-minutes` running out are read between two images, so the image in flight is written with its
+// event and the log ends on a `run.pause` or a `run.abort` that this loop wrote. A paused run exits 0
+// and is a `resume`; a stopped one - aborted, or out of budget - exits 4, and its log is a `resume`
+// too: the difference is whether the operator meant it, not whether the edition is finished.
 
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
@@ -30,7 +30,7 @@ import path from 'node:path';
 
 import { realClock } from './clock.js';
 import { readConfig } from './config.js';
-import { ABORT, clearSentinel, createControl, stopLine } from './control.js';
+import { ABORT, BUDGET, PAUSE, clearSentinel, createControl, stopLine } from './control.js';
 import { EngineError } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
 import { writeAtomic } from './fsx.js';
@@ -79,6 +79,24 @@ function limitOf(raw, total, lines) {
     return total;
   }
   return count;
+}
+
+/**
+ * `--max-minutes N` stops the edition at the first image boundary past N minutes. It is read here
+ * rather than trusted, the way `--limit` is: a budget of zero renders one image and calls it a stop,
+ * and a budget that is not a number is a run that never ends. Whole minutes, one up - the same shape
+ * a count has, because a fraction of a minute is a `--limit` of one and a stopwatch.
+ */
+function budgetOf(raw) {
+  const text = String(raw ?? '').trim();
+  if (text === '') return null;
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text)) || Number(text) < 1) {
+    throw new PlanError(
+      `--max-minutes is ${JSON.stringify(raw)}, and a budget is a whole number of minutes from 1 up - or no flag at all`,
+    );
+  }
+  const minutes = Number(text);
+  return { minutes, limitMs: minutes * 60 * 1000 };
 }
 
 /** A file's sha256, in pieces, because the weights are gigabytes and the manifest is not. */
@@ -368,6 +386,7 @@ export async function run(options = {}) {
     template = '',
     vars = '',
     limit = '',
+    maxMinutes = '',
     pollMs = POLL_MS,
     waitMs = WAIT_MS,
     signals = process,
@@ -397,6 +416,10 @@ export async function run(options = {}) {
 
   const total = edition.steps.length;
   const prefix = limitOf(limit, total, lines);
+  // Priced before the engine is asked, like the limit: a budget that is not a number is a question
+  // about the command line, and a run that called `/system_stats` first would have reported on a
+  // machine as well as on the flag.
+  const budget = budgetOf(maxMinutes);
 
   // The engine is read before anything lands on disk: a run that cannot ask `/system_stats` has no
   // version to record and no card to render on, so it leaves no directory to explain away later.
@@ -456,7 +479,13 @@ export async function run(options = {}) {
 
   // The listener outlives no run: it is installed here, where the directory it watches exists, and
   // removed in the `finally` below, so a process that rendered once still dies on Ctrl-C afterwards.
-  const control = createControl({ signals, sentinel: pausePath(root, stamp) });
+  // The budget starts at this instant, which is the one the log's `run.start` is appended on: a
+  // budget measured from a later line would hand the first image time the operator did not give it.
+  const control = createControl({
+    signals,
+    sentinel: pausePath(root, stamp),
+    budget: budget === null ? null : { ...budget, startedAt: clock.now() },
+  });
 
   let failure = null;
   let stopped = null;
@@ -466,7 +495,7 @@ export async function run(options = {}) {
       await renderStep(context, step);
       // Between two images and never inside one: a pause that abandoned the image in flight would
       // leave a `step.start` with no answer, which is the shape of a kill and not of a stop.
-      const stop = control.pending();
+      const stop = control.pending(clock.now());
       if (stop !== null) {
         stopped = { ...stop, after: step.step };
         break;
@@ -477,10 +506,14 @@ export async function run(options = {}) {
     if (stopped === null) {
       journal.append({ type: 'run.end' });
     } else {
+      // A budget stop is a `run.pause` with its reason and its size on the line, and not a
+      // `run.abort`: the log it leaves is one a `resume` finishes, and the fold clears a pause when
+      // it does. What tells a script it was not a clean finish is the exit code, which is 4 for both.
       journal.append({
         type: stopped.stop === ABORT ? 'run.abort' : 'run.pause',
         reason: stopped.reason,
         after: stopped.after,
+        ...(stopped.stop === BUDGET ? { minutes: stopped.minutes } : {}),
       });
     }
   } catch (error) {
@@ -509,7 +542,7 @@ export async function run(options = {}) {
     // 4 is a budget stop and an abort is one: the edition is whole on disk and unfinished in the log.
     // A pause is neither, so it keeps the code the counts earn - 0 unless a step failed, and the fold
     // already says a failed step outranks a paused run.
-    code: stopped !== null && stopped.stop === ABORT ? 4 : finished.counts.failed === 0 ? 0 : 1,
+    code: stopped !== null && stopped.stop !== PAUSE ? 4 : finished.counts.failed === 0 ? 0 : 1,
     lines,
     stamp,
     manifestFile,

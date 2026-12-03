@@ -8,6 +8,11 @@
 //
 // The edition is five rows of a grid, because the number in the DoD is "2 of 5": a stop is only
 // meaningful against a run that had somewhere to go.
+//
+// The third source of a stop is the clock, and `--max-minutes` is read at the same boundary, so the
+// budget tests pay for time the way a real render does: one image, one slide of an injected clock.
+// A `fastClock(stepMs)` alone would not move here - `waitFor` only sleeps when the engine has not
+// finished, and this suite's engine finishes on its first `history` poll.
 
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -16,7 +21,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { main } from '../src/cli.js';
-import { ABORT, PAUSE, createControl } from '../src/control.js';
+import { ABORT, BUDGET, PAUSE, createControl } from '../src/control.js';
 import { readEvents } from '../src/journal.js';
 import { eventsPath, imagesDir, pausePath, runJsonPath, runsDir } from '../src/paths.js';
 import { PNG_MAGIC, sha256 } from '../src/shots.js';
@@ -33,6 +38,12 @@ const GRID = [
   'a wool scarf,a pine bench',
   '',
 ].join('\n');
+
+/**
+ * A poll that costs half a minute: two images are 1:01, past a 1-minute budget and short of two. The
+ * budget is decided by the boundary arithmetic, so no test waits for a real one.
+ */
+const HALF_MINUTE = 30 * 1000;
 
 function capture() {
   const out = [];
@@ -73,6 +84,16 @@ function scriptedEngine({ onStep = () => {} } = {}) {
   };
 }
 
+/**
+ * An edition in which every image costs `ms`, which is what a budget is measured against: the engine
+ * and the clock are built together, because a test that injected the clock without the engine would
+ * be a test with a clock that never moves.
+ */
+function costing(ms = HALF_MINUTE) {
+  const clock = fastClock(0);
+  return { clock, engine: scriptedEngine({ onStep: () => clock.advance(ms) }) };
+}
+
 /** A `fetch` that answers `/view` with a PNG whose tail is the url, so two shots hash differently. */
 function answering() {
   return async (url) => new Response(Buffer.concat([PNG_MAGIC, Buffer.from(String(url), 'utf8')]), { status: 200 });
@@ -88,13 +109,13 @@ async function project(t) {
 }
 
 /** `main` with every seam a stopped run needs, including the emitter a SIGINT arrives on. */
-async function render(root, argv, { signals = new EventEmitter(), engine = null } = {}) {
+async function render(root, argv, { signals = new EventEmitter(), engine = null, clock = fastClock(10) } = {}) {
   const { streams, out, err } = capture();
   const script = engine ?? scriptedEngine();
   const code = await main(argv, streams, root, {
     engine: script,
     fetch: answering(),
-    clock: fastClock(10),
+    clock,
     signals,
   });
   return { code, out, err, engine: script };
@@ -303,6 +324,86 @@ test('resume consumes the .pause it answers, so the pause does not stop the run 
   assert.equal(read.status, 'done');
 });
 
+test('a 1-minute budget on a 5-minute edition renders 2 images and exits 4', async (t) => {
+  const root = await project(t);
+  const { code, out } = await render(root, ['run', '--vars', 'five', '--max-minutes', '1'], costing());
+  const stamp = onlyStamp(root);
+  const read = log(root, stamp);
+
+  assert.equal(code, 4, 'a budget stop is not a failure and not a clean finish');
+  assert.equal(shots(root, stamp).images.length, 2, 'the image in flight lands, the three behind it wait');
+  assert.equal(shots(root, stamp).sidecars.length, 2);
+  assert.equal(read.events.some((event) => event.type === 'run.end'), false, 'the clock stopped an unfinished run');
+  assert.equal(read.status, 'paused', 'the log is one a resume picks up, not one that aborted');
+
+  const pause = once(read.events, 'run.pause');
+  assert.equal(pause.reason, 'budget');
+  assert.equal(pause.after, 2);
+  assert.equal(pause.minutes, 1, 'the line says the budget it stopped on');
+  assert.ok(
+    out.some((line) => line.includes('the 1-minute budget ran out after 2 of 5 images')),
+    `the stop is printed: ${JSON.stringify(out)}`,
+  );
+  assert.ok(out.some((line) => line.includes('calotype resume')), 'and so is the verb that finishes it');
+});
+
+test('a budget stop leaves a log a resume finishes, and the fold then says done', async (t) => {
+  const root = await project(t);
+  await render(root, ['run', '--vars', 'five', '--max-minutes', '1'], costing());
+  const stamp = onlyStamp(root);
+  assert.equal(log(root, stamp).status, 'paused');
+
+  // No budget on the resume: `--max-minutes` is a flag of `run`, and the edition it finishes is the
+  // one the log began (D2), which is why the clock here is the plain one.
+  const { code } = await render(root, ['resume']);
+  const read = log(root, stamp);
+
+  assert.equal(code, 0);
+  assert.equal(shots(root, stamp).images.length, 5, 'the three the budget left are rendered by the resume');
+  assert.equal(read.events.some((event) => event.type === 'run.end'), true, 'the resume wrote the end the budget did not');
+  assert.equal(read.state.counts.done, 5);
+  assert.equal(read.status, 'done', 'a budget stop is a pause, so the resume that answers it clears it');
+});
+
+test('a budget stop writes no endedAt, and its counts are the fold of the log', async (t) => {
+  const root = await project(t);
+  await render(root, ['run', '--vars', 'five', '--max-minutes', '1'], costing());
+  const stamp = onlyStamp(root);
+  const written = manifest(root, stamp);
+
+  assert.equal(written.endedAt, null, 'a run out of budget has not ended');
+  assert.deepEqual(written.counts, { planned: 5, done: 2, failed: 0, skipped: 0 });
+});
+
+test('--max-minutes that is not whole minutes from 1 up stops at exit 3, before a run exists', async (t) => {
+  const root = await project(t);
+
+  for (const raw of ['0', 'soon', '1.5', '-1']) {
+    const { code, err } = await render(root, ['run', '--vars', 'five', '--max-minutes', raw]);
+    assert.equal(code, 3, `--max-minutes ${raw}`);
+    assert.match(err.join('\n'), /--max-minutes is/, `--max-minutes ${raw} names the flag`);
+  }
+  assert.equal(existsSync(runsDir(root)), false, 'a refused budget creates no run directory');
+
+  // The verb that finishes a stopped edition does not take the budget that stopped it (D2).
+  const refused = await render(root, ['resume', '--max-minutes', '1']);
+  assert.equal(refused.code, 3);
+  assert.match(refused.err.join('\n'), /--max-minutes is a flag of run, not of resume/);
+});
+
+test('a budget the run never reaches changes nothing', async (t) => {
+  const root = await project(t);
+  const { code } = await render(root, ['run', '--vars', 'five', '--max-minutes', '60']);
+  const stamp = onlyStamp(root);
+  const read = log(root, stamp);
+
+  assert.equal(code, 0);
+  assert.equal(shots(root, stamp).images.length, 5);
+  assert.equal(read.events.some((event) => event.type === 'run.pause'), false);
+  assert.equal(read.events.some((event) => event.type === 'run.abort'), false);
+  assert.equal(read.status, 'done');
+});
+
 test('a run nobody stops appends no run.pause and still writes run.end', async (t) => {
   const root = await project(t);
   const { code } = await render(root, ['run', '--vars', 'five'], { signals: new EventEmitter() });
@@ -348,6 +449,38 @@ test('a signal outranks a sentinel, and a sentinel is answered when no signal ar
   } finally {
     control.dispose();
   }
+});
+
+test('a budget is read at the boundary, and the clock is answered last', () => {
+  const signals = new EventEmitter();
+  const control = createControl({ signals, budget: { limitMs: 60 * 1000, minutes: 1, startedAt: 1_000 } });
+  try {
+    assert.equal(control.pending(1_000), null, 'the budget has just started');
+    assert.equal(control.pending(60_999), null, 'a millisecond short of the deadline is not the budget');
+
+    const stop = control.pending(61_000);
+    assert.deepEqual(stop, { stop: BUDGET, reason: 'budget', count: 0, minutes: 1 });
+    assert.deepEqual(control.pending(61_000), stop, 'a pure question: asking twice does not spend a second');
+    assert.equal(control.pending(), null, 'a caller that hands in no reading asks about the clock not at all');
+
+    signals.emit('SIGINT');
+    assert.equal(control.pending(61_000).reason, 'signal', 'the hand at the terminal outranks the clock');
+  } finally {
+    control.dispose();
+  }
+
+  const unbudgeted = createControl({ signals: new EventEmitter() });
+  try {
+    assert.equal(unbudgeted.pending(Number.MAX_SAFE_INTEGER), null, 'no budget is no stop from the clock');
+  } finally {
+    unbudgeted.dispose();
+  }
+
+  assert.throws(
+    () => createControl({ signals: new EventEmitter(), budget: { minutes: 1 } }),
+    /a budget needs limitMs and startedAt/,
+    'a budget that cannot time anything out is a bug in the caller, and it installs no listener',
+  );
 });
 
 test('dispose leaves no SIGINT listener behind, because a library that keeps one stops Ctrl-C', () => {

@@ -9,15 +9,21 @@
 //
 // The second signal in the same run is an abort and not another pause: one Ctrl-C is "stop when you
 // can", two is "I mean it", and a shell that swallowed the first is not a reason to ask a third time.
+//
+// The third source is the clock: `--max-minutes` is a wish the operator made in advance, so it is
+// read at the same boundary and answered the same way - the image in flight lands. It is a `BUDGET`
+// and not an `ABORT` because the log a budget leaves is one a `resume` finishes; the exit code 4 is
+// what tells a script the run stopped rather than ended.
 
 import { existsSync, unlinkSync } from 'node:fs';
 
 import { EnvironmentError } from './errors.js';
 import { PAUSE_FILE } from './paths.js';
 
-/** The two answers a loop can get, spelled once so `run` branches on a name and not on a string. */
+/** The three answers a loop can get, spelled once so `run` branches on a name and not on a string. */
 export const PAUSE = 'pause';
 export const ABORT = 'abort';
+export const BUDGET = 'budget';
 
 /** The signal count at which a stop becomes an abort. Unix habit, and the one everybody has. */
 export const ABORT_AFTER = 2;
@@ -52,9 +58,14 @@ export function clearSentinel(file, { where = file } = {}) {
  * `signals` is any emitter with `on` and `off` - `process` in a real run, an `EventEmitter` in a
  * test - which is the same seam `engine`, `fetch` and `clock` already are.
  */
-export function createControl({ signals = process, sentinel = '' } = {}) {
+export function createControl({ signals = process, sentinel = '', budget = null } = {}) {
   if (signals === null || typeof signals !== 'object' || typeof signals.on !== 'function') {
     throw new Error('control needs something with on and off: createControl({ signals })');
+  }
+  // A budget that cannot answer `now - startedAt >= limitMs` would time nothing out, so a malformed
+  // one is a bug in the caller and not a run that quietly spends the whole card.
+  if (budget !== null && (typeof budget !== 'object' || !Number.isFinite(budget.limitMs) || !Number.isFinite(budget.startedAt))) {
+    throw new Error('a budget needs limitMs and startedAt: createControl({ budget })');
   }
 
   let received = 0;
@@ -84,12 +95,19 @@ export function createControl({ signals = process, sentinel = '' } = {}) {
     /**
      * The stop to act on at this boundary, or null to render the next image. A signal outranks the
      * sentinel because it is the one the person at the terminal just sent; the sentinel is answered
-     * when no signal has arrived.
+     * when no signal has arrived; the clock is answered last, because the operator's own hand is
+     * newer than the budget they set before the run began.
+     *
+     * `now` is the caller's clock reading: a budget is a comparison and not a timer, so this stays
+     * pure - asking twice about one boundary does not spend a second of the budget.
      */
-    pending() {
+    pending(now = null) {
       if (received >= ABORT_AFTER) return { stop: ABORT, reason: 'signal', count: received };
       if (received === 1) return { stop: PAUSE, reason: 'signal', count: received };
       if (sentinelSeen(sentinel)) return { stop: PAUSE, reason: 'sentinel', count: 0 };
+      if (budget !== null && Number.isFinite(now) && now - budget.startedAt >= budget.limitMs) {
+        return { stop: BUDGET, reason: 'budget', count: 0, minutes: budget.minutes };
+      }
       return null;
     },
 
@@ -102,7 +120,11 @@ export function createControl({ signals = process, sentinel = '' } = {}) {
  * crashed, so the reason and the number of images are both in the sentence, and so is the verb that
  * finishes the edition.
  */
-export function stopLine({ stop, after, reason }, rendered) {
+export function stopLine({ stop, after, reason, minutes }, rendered) {
+  if (stop === BUDGET) {
+    const size = typeof minutes === 'number' ? `${minutes}-minute ` : '';
+    return `stop  the ${size}budget ran out after ${after} of ${rendered} images - \`calotype resume\` renders the rest`;
+  }
   const why = reason === 'sentinel' ? `the ${PAUSE_FILE} file in the run's directory` : 'SIGINT';
   if (stop === ABORT) {
     return `stop  aborted on ${why} after ${after} of ${rendered} images - the log is whole, and \`calotype resume\` finishes the edition`;

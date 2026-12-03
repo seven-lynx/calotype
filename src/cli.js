@@ -42,6 +42,7 @@ usage
   calotype run [--template NAME]      the edition, one image at a time, as the log records it
         [--vars NAME]                 (the same template and grid plan prices)
         [--limit N]                   a prefix of the edition - one row before the whole grid
+        [--max-minutes N]             stop between images when the clock runs out: exit 4, resumable
   calotype resume [--run STAMP]       finish the steps a run's log does not call done
                                       (default: the newest run in runs/)
   calotype status [--run STAMP]       the fold of a run's log: what is done and what is left
@@ -158,6 +159,7 @@ export async function main(
         template: typeof opts.template === 'string' ? opts.template : '',
         vars: typeof opts.vars === 'string' ? opts.vars : '',
         limit: typeof opts.limit === 'string' ? opts.limit : '',
+        maxMinutes: typeof opts['max-minutes'] === 'string' ? opts['max-minutes'] : '',
       });
       printLines(streams.out, result.lines);
       return result.code;
