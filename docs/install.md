@@ -19,11 +19,12 @@ gate working. After it, the same command exits 0.
    `To see the GUI go to: http://127.0.0.1:8188`. Then close the browser tab; the window stays.
 4. Check that the build carries the FLUX.2 nodes, because the archive the release page calls latest
    does not: it unpacks ComfyUI 0.3.50 and stops at `qwen_image`, with no `Flux2Scheduler` and no
-   `EmptyFlux2LatentImage`. Three commands inside the extraction move it to master, which is 0.47.0:
+   `EmptyFlux2LatentImage`. Three commands, all from the extraction root, move it to master, which is
+   0.47.0:
 
    ```powershell
-   git fetch origin master
-   git checkout -B master origin/master
+   git -C ComfyUI fetch origin master
+   git -C ComfyUI checkout -B master origin/master
    python_embeded\python.exe -m pip install -r ComfyUI\requirements.txt
    ```
 

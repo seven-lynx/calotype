@@ -27,12 +27,12 @@ The archive `docs/install.md` points at, taken at its word ("latest"), unpacks *
 (`caef3d88`, 2025-08-13) and has no FLUX.2 at all: 443 nodes, no `Flux2Scheduler`, no
 `EmptyFlux2LatentImage`, and `CLIPLoader`'s type enum stops at `qwen_image`. That build answers
 `/object_info` for a node it has not got with an empty 200, so a probe reads the graph as present -
-the absence had to be measured twice before it was believed. Three commands inside the extraction
-fix it, and 0.47.0 is what they produce:
+the absence had to be measured twice before it was believed. Three commands, all from the extraction
+root, fix it, and 0.47.0 is what they produce:
 
 ```powershell
-git fetch origin master
-git checkout -B master origin/master
+git -C ComfyUI fetch origin master
+git -C ComfyUI checkout -B master origin/master
 python_embeded\python.exe -m pip install -r ComfyUI\requirements.txt
 ```
 
