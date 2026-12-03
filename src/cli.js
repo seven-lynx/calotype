@@ -6,6 +6,7 @@
 // drives every verb without a child process, a port or a GPU. The defaults further down are
 // the only place a real socket or the real working directory is reached.
 
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -21,7 +22,11 @@ import { init } from './init.js';
 // from this file, and a second copy is how two grammars start to differ.
 export { BOOLEANS, parseArgs };
 
-export const VERSION = '0.1.0';
+/**
+ * The version `package.json` carries, read rather than repeated: a constant beside the manifest is
+ * a number that drifts the first time a release bumps one of them.
+ */
+export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 const USAGE = `calotype ${VERSION} - batch render local image models from prompt templates
 
