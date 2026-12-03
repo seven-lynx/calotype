@@ -143,6 +143,7 @@ step is rendered at the seed its sidecar will say rather than at a second draw.
   from another build; a log that plans a different number of steps than the edition holds).
 - A `resume` installs no signal handler of its own, so Ctrl-C here is a kill. The log is still the
   record: the steps it calls `done` stay done, and the one that was in flight is rendered again.
+- Writes into the same `runs/<stamp>/` the run opened. Never a second directory.
 
 ## calotype status
 
@@ -212,4 +213,3 @@ The one line a release bumps: the `version` in `package.json`, read at load rath
 the source. `-v` and `--version=1` answer the same, `--version=no` is a plan error, and
 `calotype --version doctor` prints the version without running `doctor`.
 
-- Writes into the same `runs/<stamp>/` the run opened. Never a second directory.
