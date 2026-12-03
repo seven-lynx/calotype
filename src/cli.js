@@ -18,7 +18,7 @@ import { doctor } from './doctor.js';
 import { createComfy } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
 import { expand } from './expand.js';
-import { exportEdition, runCsv, verifyEdition } from './evidence.js';
+import { exportEdition, reviewEdition, runCsv, verifyEdition } from './evidence.js';
 import { init } from './init.js';
 import { plan } from './plan.js';
 import { run, resume } from './run.js';
@@ -45,6 +45,8 @@ usage
   calotype expand [--template NAME]   each row's sentence, lengthened by the text model
         [--vars NAME]                 (the same two names plan reads)
         [--out FILE]                  (default: prompts/<template>--<vars>.md)
+  calotype critic [--run STAMP]       the images the log calls done, read back by the vision model
+                                      (default: the newest run in runs/)
   calotype run [--template NAME]      the edition, one image at a time, as the log records it
         [--vars NAME]                 (the same template and grid plan prices)
         [--limit N]                   a prefix of the edition - one row before the whole grid
@@ -78,6 +80,7 @@ a project holds
   prompts/*.md        what expand wrote - one heading per grid row, and the sentence under it
   runs/<stamp>/       run.json, events.jsonl, images/ - never committed
                       and run.csv, once the log is folded into a spreadsheet
+                      and critic.md, once a vision model has read the images back
 
 exit codes
   0 done   1 a check failed   2 environment error   3 plan error   4 budget stop`;
@@ -171,6 +174,21 @@ export async function main(
         template: typeof opts.template === 'string' ? opts.template : '',
         vars: typeof opts.vars === 'string' ? opts.vars : '',
         out: typeof opts.out === 'string' ? opts.out : '',
+      });
+      printLines(streams.out, result.lines);
+      return result.code;
+    }
+
+    if (verb === 'critic') {
+      // The second verb that spends a model, and the first that spends one on pixels: one vision call per
+      // image the log calls done, and one `critic.md` beside that log. No engine, no clock and no journal,
+      // because a review reads a run that already happened - it appends no event, so the fold a review was
+      // made from is the fold it leaves behind.
+      const result = await reviewEdition({
+        root,
+        config: readConfig(root),
+        fetch: deps.fetch ?? globalThis.fetch,
+        run: typeof opts.run === 'string' ? opts.run : '',
       });
       printLines(streams.out, result.lines);
       return result.code;

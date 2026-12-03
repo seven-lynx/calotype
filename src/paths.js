@@ -18,6 +18,12 @@ export const RUN_JSON = 'run.json';
 export const RUN_CSV = 'run.csv';
 
 /**
+ * What a vision model wrote about the images the log calls done: a reading of the run and not a part of
+ * it, so it sits beside `run.csv` - derived, rewritten whole, and never an event.
+ */
+export const CRITIC_MD = 'critic.md';
+
+/**
  * The sentinel a render reads between images (D3). It is a file and not a command because a sibling
  * `calotype pause` cannot reach a running render on Windows; a file in the run's own directory can.
  */
@@ -51,6 +57,10 @@ export function runJsonPath(root, stamp) {
 
 export function runCsvPath(root, stamp) {
   return path.join(runDir(root, stamp), RUN_CSV);
+}
+
+export function criticPath(root, stamp) {
+  return path.join(runDir(root, stamp), CRITIC_MD);
 }
 
 /** Where a stop from outside the process is written: inside the run it stops, and nowhere else. */

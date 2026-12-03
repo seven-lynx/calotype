@@ -132,6 +132,45 @@ no artist. It is guidance and not a check: nothing here refuses over what the mo
 - Writes `prompts/<template>--<vars>.md`, or the file `--out` names, and nothing else. It opens no run
   and appends no event: a page is not a record of an image, and `plan` still prices the images.
 
+## calotype critic
+
+```powershell
+calotype critic [--run STAMP]
+```
+
+The images a run's log calls done, read back by the model `ollama.visionModel` names - `qwen3-vl:8b` by
+default - each shown the sentence its own sidecar recorded. One vision call per image, and then one
+page:
+
+```
+critic  runs/2026-12-02T14-31-08-123Z/ at qwen3-vl:8b - 2 images
+read    runs/2026-12-02T14-31-08-123Z/images/0001__a-matte-black-coffee-tumbler__s665593907688707.png  a matte black coffee tumbler
+read    runs/2026-12-02T14-31-08-123Z/images/0002__a-cream-knit-sweater__s3760414491458818.png  a cream knit sweater
+wrote   runs/2026-12-02T14-31-08-123Z/critic.md
+```
+
+The page is `# runs/<stamp>/ at qwen3-vl:8b - 2 images`, then one `## <step> <row>` heading per image,
+the sentence the image was rendered from quoted under the heading, and the review under the quote. It is
+a draft to read beside the pictures: the heading and the quote are the record's, the review is the
+model's, and the prompt it argues with is the one in the sidecar.
+
+The instruction the model is given is `prompts.md` in five sentences, read from the other side: describe
+what the frame holds, name what the prompt asked for and is missing, and describe a fault as what is in
+the picture instead of what to leave out. It is a reading and not a check - the review refuses nothing
+and changes no status, and `calotype verify` is still the verb that compares bytes.
+
+- `--run STAMP` - which run, by its whole directory name. With no flag it is the newest in `runs/`, the
+  same choice `status`, `run.csv`, `export` and `verify` make.
+- Exits 0, 2 (the sidecar is down, answered 5xx, or answered nothing at all) or 3 (no `runs/`, a stamp
+  that is not there, a `calotype.json` that emptied `ollama.url` or `ollama.visionModel`, a done step
+  whose image or sidecar is missing, a sidecar that records no prompt).
+- A run with no step done prints `skip` and exits 0, and writes no page: there is no image to read, and
+  a page with no section is a file claiming a review happened.
+- Writes `runs/<stamp>/critic.md` and nothing else. It opens no run and appends no event, so the log
+  after a review is the log before it - the fold it was made from is the fold it leaves.
+- The images come from the fold and never from a listing of `images/`: a PNG an interrupted render left
+  behind is not part of the edition, exactly as `run.csv` treats it. Every image and sidecar is judged
+  before the first one is sent, so a hole on step three costs no answer.
 
 ## calotype run
 

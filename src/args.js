@@ -69,6 +69,11 @@ export const VERB_FLAGS = {
   // `prompts/<template>--<vars>.md` is not the place the person wants it. No `--limit` and no
   // `--count`: a count is how many images a row renders, and this verb writes one sentence per row.
   expand: { booleans: [], values: ['template', 'vars', 'out'] },
+  // `critic` asks the sidecar's vision model to read back the images a run's log calls done, so the one
+  // flag it reads is which run - the same stamp `verify` takes and for the same reason. No `--out`: the
+  // review belongs beside the log it reads, because a review in the operator's own directory is a file
+  // nothing beside the run will ever open again.
+  critic: { booleans: [], values: ['run'] },
   // A document and a table are two renderings of one report, so `--json` is a boolean beside them
   // and not a third verb; `--run` names one run out of the ones in `runs/`.
   status: { booleans: ['json'], values: ['run'] },

@@ -55,9 +55,11 @@ test('--version prints the version and nothing else', async () => {
 
 test('a verb that is not implemented is not a verb', async () => {
   const { streams, err } = capture();
-  // `critic` is S7 backlog and named by no step: every verb in the table runs, which is the point.
-  assert.equal(await main(['critic'], streams), 2);
-  assert.match(err.join('\n'), /not a verb: critic/);
+  // `nonesuch` is no verb and never will be. It used to be `critic`, which was the right word until this
+  // tool grew the verb: a placeholder that becomes real turns this test into a green tick over something
+  // that works, so the example moved rather than the assertion.
+  assert.equal(await main(['nonesuch'], streams), 2);
+  assert.match(err.join('\n'), /not a verb: nonesuch/);
 });
 
 test('init provisions the project and exits 0', async (t) => {

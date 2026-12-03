@@ -1,6 +1,6 @@
 // `calotype.json` is the project file: where the engine answers, where ComfyUI is installed,
-// where Ollama answers and which of its models writes the longer sentence, and which profile a bare
-// `run` uses. It is committed, so a teammate on the same box gets the same result, and the defaults
+// where Ollama answers, which of its models writes the longer sentence and which one reads a rendered
+// image back, and which profile a bare `run` uses. It is committed, so a teammate on the same box gets the same result, and the defaults
 // live here rather than in a verb, so `doctor` and a later `run` read one object instead of two sets
 // of fallbacks.
 
@@ -11,7 +11,7 @@ import { CONFIG_FILE, configPath } from './paths.js';
 
 export const DEFAULTS = {
   engine: { url: 'http://127.0.0.1:8188', home: '' },
-  ollama: { url: 'http://127.0.0.1:11434', textModel: 'qwen3:8b' },
+  ollama: { url: 'http://127.0.0.1:11434', textModel: 'qwen3:8b', visionModel: 'qwen3-vl:8b' },
   defaultProfile: 'klein-4b-fp8',
 };
 

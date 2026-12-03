@@ -32,15 +32,35 @@
 // file the record describes is on disk, and which of the two is wrong is the operator's call. A file the
 // log calls done and the disk does not hold is a hole and not a skip; a comparison the log cannot make,
 // because the step.done recorded no digest, is a skip and not a pass.
+//
+// `critic` is that same fold read by a model: one vision call per image the log calls done, each shown the
+// sentence its own sidecar recorded, and one `runs/<stamp>/critic.md` with a section per image. It reads
+// the images from the fold for the reason above - a PNG nobody rendered cannot be reviewed - and it writes
+// that one file and appends no event, because a review is a reading of the run and not a part of it. The
+// page is a draft the operator edits, like `expand`'s: a person reads one image against the sentence that
+// made it, and rewrites the prompt rather than arguing with the review.
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
+import { readConfig } from './config.js';
 import { EnvironmentError, PlanError } from './errors.js';
 import { writeAtomic } from './fsx.js';
 import { readEvents } from './journal.js';
 import { NAME_PATTERN } from './naming.js';
-import { EVENTS_FILE, IMAGES_DIR, RUNS_DIR, RUN_CSV, eventsPath, imagePath, runCsvPath, sidecarPath } from './paths.js';
+import { OllamaError, createOllama } from './ollama.js';
+import {
+  CRITIC_MD,
+  EVENTS_FILE,
+  IMAGES_DIR,
+  RUNS_DIR,
+  RUN_CSV,
+  criticPath,
+  eventsPath,
+  imagePath,
+  runCsvPath,
+  sidecarPath,
+} from './paths.js';
 import { sha256 } from './shots.js';
 import { emptyState, fold, stepList } from './state.js';
 import { chooseStamp } from './status.js';
@@ -386,4 +406,190 @@ export function verifyEdition(options = {}) {
   const images = `${done.length} ${done.length === 1 ? 'image' : 'images'}`;
   lines.push(`${'summary'.padEnd(LABEL_WIDTH)}${images}, ${counts.ok} ok, ${counts.FAIL} FAIL, ${counts.skip} skip`);
   return { code: counts.FAIL === 0 ? 0 : 1, lines, counts };
+}
+
+/**
+ * What the vision model is told, which is `docs/prompts.md` handed to a model that looks at a picture
+ * instead of writing a sentence. Every clause is a rule that page already argues for: a negation is read
+ * as the thing it names, so a fault is described rather than forbidden; a quality tag is a word no pixel
+ * can answer, so the answer adds none; and the prompt's own objects are what the image is read against,
+ * because the question is whether this picture is the one the sentence asked for.
+ */
+const REVIEW_INSTRUCTION =
+  'You are shown one image rendered by a text-to-image model, and the prompt it was rendered from. ' +
+  'Describe what the image holds, then say whether every object, material and colour the prompt names is visible in it. ' +
+  'Name anything present that the prompt did not ask for, and anything the prompt asked for that is missing. ' +
+  'Describe a fault as what is in the picture, and never write "no", "without", "avoid" or "not". ' +
+  'Answer in at most four sentences, with no preamble and no heading.';
+
+/**
+ * The two settings a review cannot be made up without, each refused by the key that sets it. `config.js`
+ * fills both, so this fires on a `calotype.json` that emptied one - and a verb about to send an image to a
+ * model should name the line to edit rather than send `/api/chat` an empty model name.
+ */
+function visionSettings(config) {
+  const url = String(config?.ollama?.url ?? '').trim();
+  if (url === '') {
+    throw new PlanError('calotype.json sets no ollama.url, and critic is the verb that asks it to read an image back');
+  }
+  const model = String(config?.ollama?.visionModel ?? '').trim();
+  if (model === '') {
+    throw new PlanError('calotype.json names no ollama.visionModel, and critic has no model to read the image back with');
+  }
+  return { url, model };
+}
+
+/**
+ * The two files one done step's review needs, and the refusal when either is not there. The judgement is
+ * `verify`'s and `export`'s - a step the log calls done has its image and its record, so a run that lost one
+ * of them is a hole and not a step to skip - and it is made for every image before the first one is sent,
+ * so a hole on step three costs no answer. `where` is what the report prints: project-relative with `/`,
+ * the spelling the rest of this file uses.
+ */
+function reviewFiles(root, stamp, step) {
+  const ordinal = String(step.step).padStart(STEP_WIDTH, '0');
+  const stem = stemOf(step.image);
+  if (stem === '') {
+    throw new PlanError(
+      `step ${ordinal} is done and the log names ${JSON.stringify(step.image ?? null)}, which is not a file a run would build, so there is no image to show the model`,
+    );
+  }
+  const files = { ordinal, stem, where: `${RUNS_DIR}/${stamp}/${IMAGES_DIR}/${stem}.png` };
+  files.sidecar = sidecarPath(root, stamp, stem);
+  files.image = imagePath(root, stamp, stem);
+  for (const file of [files.sidecar, files.image]) {
+    let there = false;
+    try {
+      there = statSync(file).isFile();
+    } catch {
+      there = false;
+    }
+    if (!there) {
+      const missing = `${RUNS_DIR}/${stamp}/${IMAGES_DIR}/${path.basename(file)}`;
+      throw new PlanError(
+        `${missing} is missing, and the log calls step ${ordinal} done - critic reviews the edition the record describes, or none of it`,
+      );
+    }
+  }
+  return files;
+}
+
+/**
+ * What the model is shown beside the picture: the sentence the sidecar recorded, which is the one this image
+ * was rendered from, and the row name for the heading. A sidecar that is there and unreadable is the
+ * operator's project - it is the record `verify` compares against and `export` copies - so it is a plan
+ * error naming the file, and never a review of an image against a sentence this verb invented.
+ */
+function recordedPrompt(files, stamp) {
+  const where = `${RUNS_DIR}/${stamp}/${IMAGES_DIR}/${path.basename(files.sidecar)}`;
+  const unreadable = () =>
+    new PlanError(`${where} is not the record a run wrote, so there is no prompt to read the image against`);
+
+  let record;
+  try {
+    record = JSON.parse(readFileSync(files.sidecar, 'utf8'));
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error instanceof SyntaxError) throw unreadable();
+    throw new EnvironmentError(`${where} cannot be read: ${error.message}`);
+  }
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) throw unreadable();
+
+  const prompt = typeof record.prompt === 'string' ? record.prompt.trim() : '';
+  if (prompt === '') {
+    throw new PlanError(`${where} records no prompt, so there is nothing to read the image against`);
+  }
+  const named = typeof record.name === 'string' ? record.name.trim() : '';
+  return { prompt, name: named === '' ? files.stem.split('__')[1] : named };
+}
+
+/**
+ * The page: the run, the model, then one `## <step> <row>` per image, with the sentence it was shown quoted
+ * under the heading and the review under that. A heading per image rather than a list, for the reason
+ * `expand` gives - the page is meant to be edited, and a person reads one picture against the sentence that
+ * made it. The quote is what tells the two apart, so the review is the model's words and never this file's.
+ */
+function renderReview({ stamp, model, reviews }) {
+  const images = `${reviews.length} ${reviews.length === 1 ? 'image' : 'images'}`;
+  const lines = [`# ${RUNS_DIR}/${stamp}/ at ${model} - ${images}`, ''];
+  for (const review of reviews) {
+    lines.push(`## ${review.ordinal} ${review.name}`, '', `> ${review.prompt}`, '', review.review, '');
+  }
+  return lines.join('\n');
+}
+
+/**
+ * What the person reads: which run, which model, one line per image, and where the page landed. The line
+ * names the file rather than the row, because the file is what the model was shown and the row is already
+ * on the page under its own heading.
+ */
+function reviewReport({ stamp, model, reviews }) {
+  const images = `${reviews.length} ${reviews.length === 1 ? 'image' : 'images'}`;
+  const lines = [`${'critic'.padEnd(LABEL_WIDTH)}${RUNS_DIR}/${stamp}/ at ${model} - ${images}`];
+  for (const review of reviews) lines.push(`${'read'.padEnd(LEVEL_WIDTH)}${review.where}  ${review.name}`);
+  lines.push(`${'wrote'.padEnd(LABEL_WIDTH)}${RUNS_DIR}/${stamp}/${CRITIC_MD}`);
+  return lines;
+}
+
+/**
+ * `{ code, lines, file, images }`, shaped like `runCsv`. Every code is 0: a sidecar that is down, that
+ * answered a status or that answered nothing is an `OllamaError` and exits 2, and everything about the run
+ * itself - no `runs/`, a `--run` nobody wrote, a done step without its image - is a plan error at exit 3, so
+ * a review that could not be made never reads as a review that found nothing. A run with nothing done is a
+ * skip and exit 0, for the reason `verify` gives: there is no image to read, and exit 1 would say a check
+ * failed when none was made. Nothing is written in that case, because a page with no section is a file
+ * claiming a review happened.
+ */
+export async function reviewEdition(options = {}) {
+  const { root = process.cwd(), config = null, fetch = globalThis.fetch, run = '' } = options;
+
+  const stamp = chooseStamp(root, run, 'there is nothing to review yet');
+  const read = readEvents(eventsPath(root, stamp), { where: `${RUNS_DIR}/${stamp}/${EVENTS_FILE}` });
+  const state = fold(read.events, emptyState(read.warnings));
+  const done = stepList(state).filter((step) => step.status === 'done');
+
+  const lines = [];
+  for (const warning of state.warnings) lines.push(`warn  ${warning.message}`);
+  if (done.length === 0) {
+    const where = `${RUNS_DIR}/${stamp}/`;
+    lines.push(`${'skip'.padEnd(LEVEL_WIDTH)}${where}  no step is done, so there is no image to review`);
+    return { code: 0, lines, file: null, images: 0 };
+  }
+
+  const { url, model } = visionSettings(config ?? readConfig(root));
+  // Every image is judged before the first one is sent: a hole in the edition is reported before an answer
+  // is spent on it, and a sidecar that cannot say what its image came from stops the verb there.
+  const planned = done.map((step) => {
+    const files = reviewFiles(root, stamp, step);
+    return { ...files, ...recordedPrompt(files, stamp) };
+  });
+
+  // Built the way `expand` builds it and left on the client's slow default deadline: reading a 1024 px image
+  // is a generation, and a probe's timeout would fail every honest answer.
+  const ollama = createOllama({ baseUrl: url, fetch });
+
+  const reviews = [];
+  for (const one of planned) {
+    const answer = await ollama.chat({
+      model,
+      messages: [
+        { role: 'system', content: REVIEW_INSTRUCTION },
+        // Ollama's own vision field, so nothing here translates a message for it.
+        { role: 'user', content: one.prompt, images: [readFileSync(one.image).toString('base64')] },
+      ],
+    });
+    const review = String(answer).trim();
+    if (review === '') {
+      // The client refuses a message with no content; an answer of nothing but spaces would still give a
+      // heading with nothing under it, which is the hole this page must not write.
+      throw new OllamaError(
+        `ollama answered the image at ${one.where} with an empty review, and a heading with nothing under it is not a review`,
+        { code: 'body' },
+      );
+    }
+    reviews.push({ ...one, review });
+  }
+
+  writeAtomic(criticPath(root, stamp), renderReview({ stamp, model, reviews }));
+
+  return { code: 0, lines: reviewReport({ stamp, model, reviews }), file: criticPath(root, stamp), images: reviews.length };
 }
