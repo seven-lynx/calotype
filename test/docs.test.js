@@ -91,6 +91,28 @@ test('docs/cli.md documents no verb the grammar has not got', () => {
   }
 });
 
+// The same claim in prose, which the heading check cannot see: `docs/install.md` wrote
+// `calotype off` from the day it was written and `docs/cli.md` wrote a `calotype pause`, and neither
+// verb exists - a reader who typed either got exit 2. A backticked `calotype <word>` is the shape a
+// page claims a command with, so every page that ships is read. `docs/plan.md` is the one exclusion,
+// because it is not in git: a claim there cannot reach a reader.
+test('no page names a verb the grammar has not got', () => {
+  const pages = [
+    ['README.md', file('README.md')],
+    ...readdirSync(DOCS)
+      .filter((name) => name.endsWith('.md') && name !== 'plan.md')
+      .map((name) => [`docs/${name}`, page(name)]),
+  ];
+  for (const [name, body] of pages) {
+    for (const [, verb] of body.matchAll(/`calotype (-{0,2}[A-Za-z][\w.-]*)/g)) {
+      assert.ok(
+        HEADINGS.includes(verb),
+        `${name} writes \`calotype ${verb}\`, and that is not a verb: ${HEADINGS.join(', ')}`,
+      );
+    }
+  }
+});
+
 // The sentences an operator actually meets, with the section each one belongs in. Not every string
 // `src/` can throw - a test that pinned all of them would fail on every rewording - but one per
 // failure a person is likely to search for, which is what makes the page load-bearing.

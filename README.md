@@ -46,11 +46,15 @@ never vendored: it is a service this tool talks to over HTTP on 127.0.0.1:8188.
 calotype init          # calotype.json, a profile, a template, a vars grid
 calotype doctor        # what is missing, offline
 calotype doctor --live # the same, with the engine and Ollama probed
+calotype run           # render the edition, one image at a time
 ```
 
 `doctor` exits 0 when nothing is missing, 2 when the environment is broken (engine down,
 GPU too small, disk full) and 3 when the plan is wrong (no profile, unparseable JSON, a
 licence that forbids commercial output).
+
+[docs/guide.md](docs/guide.md) is that walk with the output each command printed: the same grid,
+rendered on one machine, from `init` to `verify`.
 
 ## Project layout
 
@@ -68,10 +72,12 @@ runs/<stamp>/          run.json, events.jsonl, images/ - never committed, and ru
 
 | File | For |
 |---|---|
+| [docs/guide.md](docs/guide.md) | one edition end to end: the command, then the output it printed, from `init` to `verify` |
 | [docs/cli.md](docs/cli.md) | every verb: what it prints, what it writes, what it exits with, and the five exit codes |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | the sentence you were shown, the exit code that sent you there, and the fix |
 | [docs/prompts.md](docs/prompts.md) | how to write the sentence: order, length, positive framing, text to render, and the sources it rests on |
 | [docs/install.md](docs/install.md) | ComfyUI, the weights, Ollama as a sidecar, and what eject looks like when it actually reclaims memory |
+| [docs/compat.md](docs/compat.md) | the engine version, startup flags and per-image time this tree was measured against, and what that leaves untested |
 | [docs/research.md](docs/research.md) | the evidence the design rests on: the Ollama timeline, the model and licence matrix with sizes and VRAM, the ComfyUI routes, this machine, dated 2026-12-02 |
 
 ## Status

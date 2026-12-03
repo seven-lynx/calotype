@@ -17,9 +17,22 @@ gate working. After it, the same command exits 0.
    `E:\AI\ComfyUI_windows_portable`.
 3. Run `run_nvidia_gpu.bat` once, by hand, and wait for
    `To see the GUI go to: http://127.0.0.1:8188`. Then close the browser tab; the window stays.
-4. Record the extracted path as `engine.home` in `calotype.json`. That is what makes the weights
+4. Check that the build carries the FLUX.2 nodes, because the archive the release page calls latest
+   does not: it unpacks ComfyUI 0.3.50 and stops at `qwen_image`, with no `Flux2Scheduler` and no
+   `EmptyFlux2LatentImage`. Three commands inside the extraction move it to master, which is 0.47.0:
+
+   ```powershell
+   git fetch origin master
+   git checkout -B master origin/master
+   python_embeded\python.exe -m pip install -r ComfyUI\requirements.txt
+   ```
+
+   `docs/compat.md` records the version this was measured on and what it answers. An unknown node
+   comes back from `/object_info` as an empty 200 rather than an error, so "the graph was accepted"
+   is not the check - the version is.
+5. Record the extracted path as `engine.home` in `calotype.json`. That is what makes the weights
    check in `doctor` able to fail on a machine with no weights, instead of skipping.
-5. Record the version `doctor` prints in `docs/compat.md`. ComfyUI has no semver for its API.
+6. Record the version `doctor` prints in `docs/compat.md`. ComfyUI has no semver for its API.
 
 ComfyUI is GPL-3.0. This repository never vendors it, never bundles it, and never copies a node
 from it: everything is HTTP to 127.0.0.1:8188. See `THIRD_PARTY_NOTICES.md`.
@@ -38,8 +51,11 @@ models/text_encoders/      the text encoder the graph names (Qwen3-4B for klein)
 models/vae/                the matching VAE
 ```
 
-- Take the fp8 or int8 build, not bf16: on an 8 GiB card the bf16 file streams from system RAM and
-  the run takes minutes instead of seconds.
+- Take the fp8 or int8 build of the transformer and the VAE, not bf16: on an 8 GiB card a bf16
+  transformer streams from system RAM and the run takes minutes instead of seconds. The text encoder
+  is the exception, and not a choice - the klein repo publishes no fp8 encoder, and the one quantized
+  build it has is fp4, which is Blackwell. `qwen_3_4b.safetensors` is bf16 at 7.49 GiB, and loading it
+  is what the first image of a batch pays for.
 - The exact file names live on the model page (BFL for the base weights, Comfy-Org for the fp8 and
   int8 builds and the matching encoder and VAE). **Record what you downloaded in the profile** -
   `model`, `textEncoder`, `vae`, and the same relative paths in `files` - so that `doctor` can check
@@ -92,7 +108,9 @@ is `eject  requested, 0.0 GiB reclaimed` rather than a success line.
 
 ## 5. What is still manual
 
-ComfyUI has no `--eject` and no supervised start; `calotype off` will stop only a daemon that
-calotype started itself, and it records the pid it spawned. A ComfyUI the user launched by double
-clicking `run_nvidia_gpu.bat` is left running, because killing a process this tool did not start is
-how a batch loses someone else`s work.
+ComfyUI has no `--eject` and no supervised start, and calotype starts no daemon of its own: it opens
+HTTP connections and nothing else, so there is no process for a later verb to stop and `eject` is the
+only one that reaches the engine's memory. A ComfyUI launched by double clicking
+`run_nvidia_gpu.bat` stays running after a batch, and closing that window is the operator's job -
+killing a process this tool did not start is how a batch loses someone else's work.
+

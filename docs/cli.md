@@ -195,8 +195,9 @@ says ended. The output is the warnings, then a `stop` line if there was one, the
 - `--template`, `--vars` - the same choice `plan` makes, from the same files.
 - One SIGINT finishes the image in flight and pauses: the log ends on `run.pause`, the code is 0, and
   `calotype resume` renders the rest. A second SIGINT aborts (`run.abort`, code 4). A file named
-  `.pause` in the run's own directory does the same from outside the process, because a sibling
-  `calotype pause` cannot reach a running render on Windows.
+  `.pause` in the run's own directory does the same from outside the process, because a second process
+  cannot signal a running render on Windows: there is no `pause` verb, and the sentinel is the only
+  handle from outside.
 - Exits 0 (finished, or paused), 1 (a step failed and the edition has a hole), 2 (the engine is not
   there - it is asked before the directory is created, so a run that cannot happen leaves nothing
   behind), 3 (the plan is wrong), 4 (aborted, or out of budget: the log is whole and a `resume`
