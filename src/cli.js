@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { BOOLEANS, booleanNames, checkFlags, coerceBooleans, parseArgs } from './args.js';
 import { realClock } from './clock.js';
 import { readConfig } from './config.js';
+import { eject } from './control.js';
 import { doctor } from './doctor.js';
 import { createComfy } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
@@ -47,6 +48,7 @@ usage
                                       (default: the newest run in runs/)
   calotype status [--run STAMP]       the fold of a run's log: what is done and what is left
         [--json]                      (default: the newest run in runs/)
+  calotype eject                      unload the models, then print the GiB that came back
   calotype help                       this text
   calotype --version
 
@@ -193,6 +195,19 @@ export async function main(
         run: typeof opts.run === 'string' ? opts.run : '',
         json: opts.json === true,
       });
+      printLines(streams.out, result.lines);
+      return result.code;
+    }
+
+    if (verb === 'eject') {
+      // The one verb that writes nothing: `/free` is a request and `/system_stats` is the answer, so
+      // the engine is built from the config the way `doctor` builds it and the verb prints a
+      // difference. No run is opened, because the memory belongs to the machine and not to a
+      // directory.
+      const config = readConfig(root);
+      const fetch = deps.fetch ?? globalThis.fetch;
+      const engine = deps.engine ?? createComfy({ baseUrl: config.engine.url, clock, fetch });
+      const result = await eject({ engine });
       printLines(streams.out, result.lines);
       return result.code;
     }

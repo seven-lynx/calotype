@@ -14,6 +14,10 @@
 // read at the same boundary and answered the same way - the image in flight lands. It is a `BUDGET`
 // and not an `ABORT` because the log a budget leaves is one a `resume` finishes; the exit code 4 is
 // what tells a script the run stopped rather than ended.
+//
+// `eject` shares this file and none of that machinery: it stops nothing and writes nothing. It asks
+// the engine to unload every model and then measures the memory that came back, because a 200 from
+// `/free` is a request the worker may not have acted on yet.
 
 import { existsSync, unlinkSync } from 'node:fs';
 
@@ -130,4 +134,43 @@ export function stopLine({ stop, after, reason, minutes }, rendered) {
     return `stop  aborted on ${why} after ${after} of ${rendered} images - the log is whole, and \`calotype resume\` finishes the edition`;
   }
   return `stop  paused on ${why} after ${after} of ${rendered} images - \`calotype resume\` renders the rest`;
+}
+
+/** A GiB for a sentence a person reads, which is the only kind of number `eject` prints. */
+const GIB = 1024 ** 3;
+
+/** The free VRAM of the first device, or 0 for an engine that answered without a number. */
+function freeBytes(stats) {
+  const bytes = Number(stats?.vramFree ?? 0);
+  return Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+}
+
+/**
+ * `eject`: ask the engine to let go of every model, then measure what actually came back.
+ *
+ * Two readings and one request, in that order, because `/free` sets a flag for the worker to act on
+ * - a 200 is the engine accepting the request and not proof that anything left the card. So the
+ * line is a difference between two `/system_stats`, never a number this tool asked for, and a `0.0`
+ * is a real answer: the model is still resident and the operator should know before the next run
+ * budgets VRAM it does not have.
+ *
+ * The models the loaded graph names are among the ones dropped, since `unload_models` is not
+ * per-model, which is why this verb opens no profile and no `graphs/` file: a memory verb that
+ * exited 3 because a template was broken would be the wrong verb for the moment it is reached for.
+ *
+ * Nothing is written and no run is opened. An engine that refuses, or is not there, is an
+ * `EngineError` and reaches the shell as exit 2 through `main`'s mapping - it is the machine.
+ */
+export async function eject({ engine } = {}) {
+  const before = await engine.stats();
+  await engine.free();
+  const after = await engine.stats();
+
+  const freed = Math.max(0, freeBytes(after) - freeBytes(before));
+  const size = (freed / GIB).toFixed(1);
+  const said =
+    Number(size) > 0
+      ? `${size} GiB reclaimed`
+      : `${size} GiB reclaimed - the engine took the request and unloaded nothing`;
+  return { code: 0, lines: [`eject   ${said}`] };
 }

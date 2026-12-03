@@ -76,6 +76,9 @@ export const VERB_FLAGS = {
   // `--template`, `--vars` and `--limit` do not appear here, because a resume that re-chose the
   // edition would be a second run under the first run's stamp (D2).
   resume: { booleans: [], values: ['run'] },
+  // `eject` asks the engine for one thing and reads one number back, so it reads no flags at all -
+  // and the empty row is what makes `eject --live` say whose flag that is instead of ignoring it.
+  eject: { booleans: [], values: [] },
 
   help: { booleans: [], values: [] },
 };

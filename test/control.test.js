@@ -22,6 +22,7 @@ import test from 'node:test';
 
 import { main } from '../src/cli.js';
 import { ABORT, BUDGET, PAUSE, createControl } from '../src/control.js';
+import { EngineError } from '../src/engine/comfyui.js';
 import { readEvents } from '../src/journal.js';
 import { eventsPath, imagesDir, pausePath, runJsonPath, runsDir } from '../src/paths.js';
 import { PNG_MAGIC, sha256 } from '../src/shots.js';
@@ -44,6 +45,9 @@ const GRID = [
  * budget is decided by the boundary arithmetic, so no test waits for a real one.
  */
 const HALF_MINUTE = 30 * 1000;
+
+/** A GiB, because `eject` prints a difference in one and the fake engine has to hold bytes. */
+const GIB = 1024 ** 3;
 
 function capture() {
   const out = [];
@@ -80,6 +84,35 @@ function scriptedEngine({ onStep = () => {} } = {}) {
         error: null,
         raw: {},
       };
+    },
+  };
+}
+
+/**
+ * An engine holding `before` bytes free, and `after` once it has been asked to let go, so the number
+ * `eject` prints is a difference and not a reading. `order` is the sequence of calls: the second
+ * `stats` is the whole point, because `/free` answers a request and not a measurement.
+ *
+ * `refuse` is the `/free` an engine answers with an error - a proxy's 500, a worker that is gone -
+ * which is the machine's failure and not the project's, so the verb has to exit 2 on it.
+ */
+function freeingEngine({ before = 0, after = before, refuse = null } = {}) {
+  const calls = { stats: 0, free: 0, order: [] };
+  let letGo = false;
+  return {
+    baseUrl: 'http://127.0.0.1:8188',
+    calls,
+    async stats() {
+      calls.stats += 1;
+      calls.order.push('stats');
+      return { version: '0.3.60', devices: [], vramTotal: 8 * GIB, vramFree: letGo ? after : before };
+    },
+    async free() {
+      calls.free += 1;
+      calls.order.push('free');
+      if (refuse !== null) throw refuse;
+      letGo = true;
+      return true;
     },
   };
 }
@@ -492,4 +525,68 @@ test('dispose leaves no SIGINT listener behind, because a library that keeps one
   control.dispose();
   assert.equal(signals.listenerCount('SIGINT'), 0, 'disposing twice is not a second removal');
   assert.equal(control.isWatching, false);
+});
+
+// `eject` is the one verb in this file that renders nothing: one request and two readings. Its
+// numbers are bytes in and bytes out, so the fake holds bytes and the difference is the assertion.
+
+test('eject prints the GiB the engine freed, measured after the request and not asked for', async (t) => {
+  const root = await project(t);
+  // 1.6 GiB free before and 5.0 after: the line is the difference, not either reading and not the
+  // `5.0` the card happens to have. Nothing was asked for, so nothing could be echoed back.
+  const engine = freeingEngine({ before: 1.6 * GIB, after: 5 * GIB });
+  const { code, out } = await render(root, ['eject'], { engine });
+
+  assert.equal(code, 0, 'a verb that measured the machine is a success');
+  assert.deepEqual(out, ['eject   3.4 GiB reclaimed']);
+  assert.deepEqual(engine.calls.order, ['stats', 'free', 'stats'], 'the memory is read again after the request');
+});
+
+test('eject says 0.0 reclaimed when the engine took the request and unloaded nothing', async (t) => {
+  const root = await project(t);
+  // `/free` sets a flag the worker acts on; a 200 with the model still resident is the case
+  // `docs/install.md` calls the honest report, and it is not an error.
+  const engine = freeingEngine({ before: 2 * GIB, after: 2 * GIB });
+  const { code, out } = await render(root, ['eject'], { engine });
+
+  assert.equal(code, 0);
+  assert.deepEqual(out, ['eject   0.0 GiB reclaimed - the engine took the request and unloaded nothing']);
+});
+
+test('a refused /free exits 2 with the engine sentence, and measures nothing after it', async (t) => {
+  const root = await project(t);
+  const engine = freeingEngine({
+    before: 2 * GIB,
+    refuse: new EngineError('engine answered 500 at /free: the worker is gone', { code: 'status', status: 500 }),
+  });
+  const { code, out, err } = await render(root, ['eject'], { engine });
+
+  assert.equal(code, 2, 'the machine, not the project - EngineError is an EnvironmentError');
+  assert.deepEqual(out, [], 'no reclaim line for a request that failed');
+  assert.equal(err.length, 1);
+  assert.match(err[0], /^FAIL\s+engine answered 500 at \/free: the worker is gone$/);
+  assert.deepEqual(engine.calls.order, ['stats', 'free'], 'the second reading is only for a request that landed');
+});
+
+test('eject writes nothing into the project: no runs/ and no log', async (t) => {
+  const root = await project(t);
+  const engine = freeingEngine({ before: 1 * GIB, after: 4 * GIB });
+  assert.equal(existsSync(runsDir(root)), false, 'the project has no run yet');
+
+  const { code } = await render(root, ['eject'], { engine });
+
+  assert.equal(code, 0);
+  // The memory belongs to the machine, not to a directory: a verb that opened `runs/` would leave a
+  // run `status` then has to fold, for an edition that never existed.
+  assert.equal(existsSync(runsDir(root)), false);
+});
+
+test('eject reads no flags, so a probe flag is refused by name and the engine is not asked', async (t) => {
+  const root = await project(t);
+  const engine = freeingEngine({ before: 1 * GIB, after: 3 * GIB });
+  const { code, err } = await render(root, ['eject', '--live'], { engine });
+
+  assert.equal(code, 3);
+  assert.match(err.join('\n'), /--live is a flag of doctor, not of eject/);
+  assert.deepEqual(engine.calls.order, [], 'a refused flag asks nothing of the engine');
 });
