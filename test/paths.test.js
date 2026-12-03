@@ -3,6 +3,7 @@
 // the one mistake this file exists to make impossible.
 
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
 
 import { imagePath, runStamp, sidecarPath } from '../src/paths.js';
@@ -19,8 +20,14 @@ test('two runs in the same second land in different directories', () => {
   assert.deepEqual([a, b].sort(), [a, b]);
 });
 
+// The layout, spelled as segments rather than as one literal: `path.join` under a `C:\work` root is
+// mixed separators on POSIX, so a test that pins the backslashes only passes where it was written.
 test('an image and its sidecar sit beside each other under the run', () => {
-  const root = 'C:\\work';
-  assert.equal(imagePath(root, 'stamp', '0007__cup__s42'), 'C:\\work\\runs\\stamp\\images\\0007__cup__s42.png');
-  assert.equal(sidecarPath(root, 'stamp', '0007__cup__s42'), 'C:\\work\\runs\\stamp\\images\\0007__cup__s42.json');
+  const root = path.join('work');
+  const image = imagePath(root, 'stamp', '0007__cup__s42');
+  const sidecar = sidecarPath(root, 'stamp', '0007__cup__s42');
+  const layout = (file) => file.split(/[\\/]/);
+  assert.deepEqual(layout(image), ['work', 'runs', 'stamp', 'images', '0007__cup__s42.png']);
+  assert.deepEqual(layout(sidecar), ['work', 'runs', 'stamp', 'images', '0007__cup__s42.json']);
+  assert.equal(path.dirname(image), path.dirname(sidecar), 'the sidecar does not sit beside its image');
 });
