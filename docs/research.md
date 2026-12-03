@@ -1,9 +1,8 @@
 # research
 
-The evidence the plan rests on, with the date it was retrieved and the source it came from.
-`docs/plan.md` says what to build; this file says why those are the models, that is the engine,
-and these are the numbers. Re-verify before quoting: model licences and Ollama support have both
-moved inside a year.
+The evidence the design rests on, with the date it was retrieved and the source it came from.
+This file says why these are the models, that is the engine, and these are the numbers.
+Re-verify before quoting: model licences and Ollama support have both moved inside a year.
 
 Retrieved 2026-12-02.
 
@@ -54,7 +53,7 @@ FLUX Kommunity License v1.0, as shipped with FLUX 3 Image Klein (`LICENSE.md` in
 
 FLUX.1 [dev] is under a non-commercial licence. Apache-2.0 (klein 4B, Z-Image Turbo, schnell) has
 no revenue test at all. That is why `profiles.js` carries the licence and `doctor` prints it every
-run, and why `plan.md` wants `license.ack` as an event.
+run, and why `license.ack` is planned as an event rather than a printed banner.
 
 ## 4. ComfyUI endpoints this tool uses
 

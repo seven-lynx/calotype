@@ -2,7 +2,7 @@
 
 What has to be on the machine before `calotype run` can render. Neither piece is bundled, linked
 or managed by this tool: the engine is a service on loopback, and the weights are files you put
-where the engine looks. `docs/plan.md` Non-goals says why.
+where the engine looks. That boundary is a non-goal of this tool, not an unfinished feature.
 
 `calotype doctor --live` is the check. Before this page is carried out it prints
 `FAIL engine  engine unreachable at http://127.0.0.1:8188/system_stats` and exits 2, which is the
