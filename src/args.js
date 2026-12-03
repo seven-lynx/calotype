@@ -1,0 +1,102 @@
+// The grammar of the command line, kept apart from the table of verbs: `parseArgs` splits argv and
+// coerces nothing, `coerceBooleans` turns a written value into a boolean, and `VERB_FLAGS` is the
+// per-verb list both of them read.
+//
+// Splitting them is the point. `--live=true` used to reach `doctor` as the string `'true'`, which
+// reads as false at `opts.live === true`, so the probe the operator asked for was skipped and the
+// run exited 0 reporting that nothing was missing.
+
+import { PlanError } from './errors.js';
+
+/**
+ * `--flag`, `--key value`, `--key=value`, `-h`, `-v`, and positionals.
+ *
+ * A flag that takes no value has to be named in `booleans`, or `--force init` would read `init`
+ * as the value of `force` and lose the verb. Naming them is the price of a grammar where
+ * `--profile heavy` works without a quoting rule; the alternative, guessing, is how a CLI
+ * silently does the wrong thing.
+ */
+export function parseArgs(argv, booleans = new Set()) {
+  const positional = [];
+  const opts = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg.startsWith('--')) {
+      const equals = arg.indexOf('=');
+      if (equals > 2) {
+        opts[arg.slice(2, equals)] = arg.slice(equals + 1);
+        continue;
+      }
+      const name = arg.slice(2);
+      const following = argv[index + 1];
+      if (booleans.has(name) || following === undefined || following.startsWith('--')) {
+        opts[name] = true;
+      } else {
+        opts[name] = following;
+        index += 1;
+      }
+      continue;
+    }
+    if (arg === '-h') {
+      opts.help = true;
+      continue;
+    }
+    if (arg === '-v') {
+      opts.version = true;
+      continue;
+    }
+    positional.push(arg);
+  }
+  return { positional, opts };
+}
+
+/** The flags that never take a value. Every one of them is documented in `USAGE`. */
+export const BOOLEANS = new Set(['force', 'live', 'help', 'version']);
+
+/**
+ * The flags each verb reads. A verb that is not listed reads nothing but the global `help` and
+ * `version`, so the table is also the answer to "may `doctor` be given this?". Only flags a verb
+ * actually reads appear here: a reserved name is a promise `calotype help` would have to keep.
+ */
+export const VERB_FLAGS = {
+  init: { booleans: ['force'], values: [] },
+  doctor: { booleans: ['live'], values: ['profile'] },
+  help: { booleans: [], values: [] },
+};
+
+/** What a boolean flag accepts, in the order a refusal lists them. */
+export const BOOLEAN_WORDS = ['true', 'false', '1', '0'];
+
+const TRUE_WORDS = new Set(['true', '1']);
+const FALSE_WORDS = new Set(['false', '0']);
+
+/** Every boolean one verb may be given: the global two, plus its own. */
+export function booleanNames(verb) {
+  const own = VERB_FLAGS[verb] === undefined ? [] : VERB_FLAGS[verb].booleans;
+  return new Set(['help', 'version', ...own]);
+}
+
+/**
+ * `true|1` is true, `false|0` is false, and anything else is a plan error naming the flag and
+ * what it accepts. A `--live=yes` that quietly became a skip is the defect this removes.
+ */
+export function coerceBoolean(name, value) {
+  if (value === undefined) return undefined;
+  if (typeof value === 'boolean') return value;
+  const text = String(value).trim().toLowerCase();
+  if (TRUE_WORDS.has(text)) return true;
+  if (FALSE_WORDS.has(text)) return false;
+  throw new PlanError(`--${name}=${value} is not a boolean (${BOOLEAN_WORDS.join(', ')})`);
+}
+
+/**
+ * Coerce, in place, every boolean the verb is allowed to read, and return `opts`. A boolean flag
+ * given to a verb that does not declare it is left as text on purpose: `checkFlags` refuses it by
+ * name, which reads better than refusing the value of a flag the verb never had.
+ */
+export function coerceBooleans(opts, names = BOOLEANS) {
+  for (const name of names) {
+    if (name in opts) opts[name] = coerceBoolean(name, opts[name]);
+  }
+  return opts;
+}

@@ -9,11 +9,17 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { BOOLEANS, booleanNames, coerceBooleans, parseArgs } from './args.js';
 import { realClock } from './clock.js';
 import { readConfig } from './config.js';
 import { doctor } from './doctor.js';
 import { createComfy } from './engine/comfyui.js';
+import { PlanError } from './errors.js';
 import { init } from './init.js';
+
+// The grammar moved to `src/args.js` and stays reachable from here: the suite drives `parseArgs`
+// from this file, and a second copy is how two grammars start to differ.
+export { BOOLEANS, parseArgs };
 
 export const VERSION = '0.1.0';
 
@@ -39,51 +45,6 @@ a project holds
 exit codes
   0 done   1 a check failed   2 environment error   3 plan error   4 budget stop`;
 
-/**
- * `--flag`, `--key value`, `--key=value`, `-h`, `-v`, and positionals.
- *
- * A flag that takes no value has to be named in `booleans`, or `--force init` would read `init`
- * as the value of `force` and lose the verb. Naming them is the price of a grammar where
- * `--profile heavy` works without a quoting rule; the alternative, guessing, is how a CLI
- * silently does the wrong thing.
- */
-export function parseArgs(argv, booleans = new Set()) {
-  const positional = [];
-  const opts = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg.startsWith('--')) {
-      const equals = arg.indexOf('=');
-      if (equals > 2) {
-        opts[arg.slice(2, equals)] = arg.slice(equals + 1);
-        continue;
-      }
-      const name = arg.slice(2);
-      const following = argv[index + 1];
-      if (booleans.has(name) || following === undefined || following.startsWith('--')) {
-        opts[name] = true;
-      } else {
-        opts[name] = following;
-        index += 1;
-      }
-      continue;
-    }
-    if (arg === '-h') {
-      opts.help = true;
-      continue;
-    }
-    if (arg === '-v') {
-      opts.version = true;
-      continue;
-    }
-    positional.push(arg);
-  }
-  return { positional, opts };
-}
-
-/** The flags that never take a value. Every one of them is documented in `USAGE`. */
-export const BOOLEANS = new Set(['force', 'live', 'help', 'version']);
-
 function printLines(out, lines) {
   for (const line of lines) out(line);
 }
@@ -92,6 +53,10 @@ function printLines(out, lines) {
  * Exit codes are the contract with a shell and with CI: 0 nothing missing, 1 a check failed,
  * 2 the environment is wrong, 3 the plan is wrong, 4 a budget stop. A verb returns one; only
  * this function sets `process.exitCode`.
+ *
+ * Coercion happens first, inside the same `try` as the verbs, so `--live=yes` is a plan error
+ * with an exit code instead of a string that compares unequal to `true` and reports a clean
+ * bill of health.
  */
 export async function main(
   argv,
@@ -103,16 +68,18 @@ export async function main(
   const clock = deps.clock ?? realClock();
   const verb = positional[0] ?? 'help';
 
-  if (opts.version === true) {
-    streams.out(VERSION);
-    return 0;
-  }
-  if (opts.help === true || verb === 'help') {
-    printLines(streams.out, USAGE.split('\n'));
-    return 0;
-  }
-
   try {
+    coerceBooleans(opts, booleanNames(verb));
+
+    if (opts.version === true) {
+      streams.out(VERSION);
+      return 0;
+    }
+    if (opts.help === true || verb === 'help') {
+      printLines(streams.out, USAGE.split('\n'));
+      return 0;
+    }
+
     if (verb === 'init') {
       const result = init({ root, force: opts.force === true });
       printLines(streams.out, result.lines);
@@ -137,6 +104,7 @@ export async function main(
     }
   } catch (error) {
     streams.err(`FAIL  ${error.message}`);
+    if (error instanceof PlanError) return 3;
     return error instanceof TypeError ? 3 : 1;
   }
 
