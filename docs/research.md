@@ -1,0 +1,109 @@
+# research
+
+The evidence the plan rests on, with the date it was retrieved and the source it came from.
+`docs/plan.md` says what to build; this file says why those are the models, that is the engine,
+and these are the numbers. Re-verify before quoting: model licences and Ollama support have both
+moved inside a year.
+
+Retrieved 2026-12-02.
+
+## 1. Ollama cannot render images
+
+| Date | What happened | Source |
+|---|---|---|
+| 2026-01-20 | Ollama ships text-to-image as an **experimental, macOS-only** feature with `x/z-image-turbo` and `x/flux2-klein` | https://ollama.com/blog/image-generation |
+| 2026-08-04 | **v0.32.6 removes it.** The models stay in the library; the runner refuses | release notes, quoted in https://github.com/ollama/ollama/issues/17893 |
+| 2026-08-24 | The Windows support PR (mlx/CUDA) is **closed unmerged**: "we have temporarily dropped image generation so we can focus on maturing the MLX engine" | https://github.com/ollama/ollama/pull/13806 |
+| 2026-11-02 | v0.40.13 still answers `400 image generation models are not currently supported` | issue #17893 |
+
+Consequences for this tool: the engine is ComfyUI. Ollama is a sidecar for prompt expansion and
+image review, and the README states the removal up front so nobody downloads 25 GB to find out.
+
+Note, measured rather than read: **Ollama 0.40.19 was running on this machine** on 2026-12-02 at
+`http://127.0.0.1:11434` without being on `PATH`. `doctor --live` found it and reported its
+version. The desktop app is the server.
+
+## 2. Model matrix, 8 GiB card
+
+| Model | Licence | Weights | Steps at 1024 | Fits 8 GiB | Speed |
+|---|---|---|---|---|---|
+| **FLUX.2 klein 4B** fp8 | Apache-2.0 | 4.1 GB | 4 | yes, fully on card | under 9 s per image on 30-series-class cards |
+| Z-Image Turbo int8 | Apache-2.0 | 6.2 GB | 8 | yes | slower per step than klein |
+| SDXL fp16 | CreativeML OpenRAIL++-M | 6.9 GB | 25-30 | yes | about 13 s per image |
+| **FLUX 3 Image Klein** INT8 | FLUX Kommunity v1.0 | 5.6 GB fp8 / 11.2 GB bf16 | 16 (distilled) | BFL says INT8 runs on 8 GB via ComfyUI | 4 s on a 5090, under 9 s on a 4070 |
+| FLUX.1 [schnell] | Apache-2.0 | about 12 GB fp8 | 4 | offloads | not the pick any more |
+| FLUX.1 [dev] | **non-commercial** | about 12 GB | 20+ | offloads | excluded from `profiles/` |
+
+Sources: https://heiss-ui.vercel.app/hardware/rtx-3060-ti/ (9 Oct 2026, per-card measurements),
+https://bfl.ai/blog/flux-3-image-klein (15 Oct 2026, parameter counts and VRAM), the FLUX.1
+schnell model card (Apache-2.0, "personal, scientific, and commercial purposes").
+
+Default profile is klein 4B because it is the one row with no licence arithmetic and a 4-step
+graph that fits an 8 GiB card without streaming.
+
+## 3. Licence detail that has to be quoted, not summarised
+
+FLUX Kommunity License v1.0, as shipped with FLUX 3 Image Klein (`LICENSE.md` in the model repo):
+
+- s.1(e) "Qualifying User" means you, if at any time you together with your affiliates gross
+  annualized revenue is less than **US$5,000,000**.
+- s.2(a) the commercial grant to use outputs applies **only** to a Qualifying User.
+- s.2(e) requires content filters, and s.2 requires an attribution notice and disclosure where
+  the law requires it.
+- Above the threshold: a self-hosted licence from BFL, or their API.
+
+FLUX.1 [dev] is under a non-commercial licence. Apache-2.0 (klein 4B, Z-Image Turbo, schnell) has
+no revenue test at all. That is why `profiles.js` carries the licence and `doctor` prints it every
+run, and why `plan.md` wants `license.ack` as an event.
+
+## 4. ComfyUI endpoints this tool uses
+
+Verified against https://docs.comfy.org/development/comfyui-server/comms_routes and against the
+`server.py` handlers.
+
+| Route | Does |
+|---|---|
+| `GET /system_stats` | `system.comfyui_version`, `devices[].vram_total`, `vram_free` |
+| `POST /prompt` | body `{ prompt, client_id }`; returns `{ prompt_id, number }`; 400 carries `error` and `node_errors` |
+| `GET /history/{prompt_id}` | keyed by id; empty object while queued or running |
+| `GET /queue` | `queue_running`, `queue_pending` |
+| `POST /interrupt` | stops the running graph |
+| `POST /free` | `{ "unload_models": true, "free_memory": true }` - the eject. Sets a flag the worker acts on, so a 200 is a request, not proof: re-read `/system_stats` |
+| `GET /view?filename=&subfolder=&type=` | fetches an output image |
+| `GET /object_info` | every node type this install has - how a missing custom node is named |
+| `WS /ws?clientId=` | `progress` (`value`, `max` per step), `executing`, `executed`, `execution_start`, `execution_cached`, `execution_error`, `execution_interrupted`, `status` |
+
+Also present in the current `server.py`: `POST /api/jobs/{job_id}/cancel`, `/api/jobs/cancel`.
+Not needed while this tool is the only writer, but it is the cheap path to a real `pause`.
+
+The 8 GiB consequence: **no in-graph batching**, one image at a time, and the pause story is
+queue-level only - a KSampler cannot be frozen and resumed, because its state lives in the
+ComfyUI process.
+
+## 5. This machine, measured 2026-12-02
+
+| | |
+|---|---|
+| GPU | NVIDIA GeForce RTX 3060 Ti, **8192 MiB** (driver 610.88, 32.0.16.1088) |
+| VRAM as WMI reports it | 4 GB. `Win32_VideoController.AdapterRAM` overflows above 4 GiB - read `nvidia-smi` or `/system_stats`, never WMI |
+| RAM | 31.7 GB |
+| Disk | C: 163.7 GiB free, E: 149.9 GiB free |
+| Node | 24.18.1; globals present: `fetch`, `WebSocket`, `AbortSignal.timeout`, `fs.statfsSync` (164 GB on C:) |
+
+The globals matter: the ComfyUI client, and a later SSE or WebSocket progress stream, need no
+dependency at all.
+
+## 6. Name availability, checked 2026-12-02
+
+Taken on npm: `pressrun`, `proofsheet` (an MCP image server), `safelight`, `contactsheet`,
+`enlarger`. Free: `calotype`, `printroom`, `stopbath`, `latentpress`, `plateproof`, `forgerun`.
+`calotype` was chosen: free, on-metaphor (the negative is the template, the print is the output),
+and it contains no trademark - do not put `flux` or `ollama` in a name.
+
+## 7. What to re-check before trusting this file
+
+- Ollama image generation could return. If it does, `engine/ollama.js` gains a render path and the
+  README stops saying it cannot.
+- ComfyUI has no semver for its API. `docs/compat.md` exists to pin what was tested, and the run
+  manifest records the engine version it ran against.
+- Model licences change. The Kommunity threshold is a term in a document, not a fact about code.

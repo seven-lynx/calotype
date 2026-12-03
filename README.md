@@ -62,10 +62,20 @@ vars/*.csv             the grid a template is expanded over
 runs/<stamp>/          events.jsonl, run.log, images/ - never committed
 ```
 
+## Docs
+
+| File | For |
+|---|---|
+| [docs/plan.md](docs/plan.md) | the stages, their acceptance criteria, the defects in the code that exists, the definition of done a verb has to meet |
+| [docs/research.md](docs/research.md) | the evidence behind the plan: the Ollama timeline, the model and licence matrix with sizes and VRAM, the ComfyUI routes, this machine, dated 2026-12-02 |
+| [docs/install.md](docs/install.md) | ComfyUI, the weights, Ollama as a sidecar, and what eject looks like when it actually reclaims memory |
+
 ## Status
 
-S0 and S1 are built: the scaffold, the ComfyUI client, and `doctor`. `run`, `resume`,
-`pause`, `eject` and the estimated time remaining are not written yet, and a verb appears in
+S0 and S1 are built: the scaffold, the ComfyUI client, and `doctor`. The rest is planned in
+[docs/plan.md](docs/plan.md) — each stage with its acceptance criteria, the defects outstanding
+in the code that exists, and the definition of done a verb has to meet. `run`, `resume`, `pause`,
+`eject` and the estimated time remaining are not written yet, and a verb appears in
 `calotype help` only once it works.
 
 ## Licence
