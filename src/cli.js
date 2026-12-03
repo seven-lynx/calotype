@@ -17,7 +17,7 @@ import { eject } from './control.js';
 import { doctor } from './doctor.js';
 import { createComfy } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
-import { runCsv } from './evidence.js';
+import { exportEdition, runCsv } from './evidence.js';
 import { init } from './init.js';
 import { plan } from './plan.js';
 import { run, resume } from './run.js';
@@ -214,6 +214,20 @@ export async function main(
       const result = runCsv({
         root,
         run: typeof opts.run === 'string' ? opts.run : '',
+      });
+      printLines(streams.out, result.lines);
+      return result.code;
+    }
+
+    if (verb === 'export') {
+      // The edition leaving the tree: the images and sidecars of the steps the fold calls done, copied
+      // into `--out` and nowhere else. No config, no engine and no clock, for the reason `run.csv`
+      // gives - the log already answered which files those are - and the target is refused rather than
+      // merged, because a directory holding two half editions is the one thing a copy must not make.
+      const result = exportEdition({
+        root,
+        run: typeof opts.run === 'string' ? opts.run : '',
+        out: typeof opts.out === 'string' ? opts.out : '',
       });
       printLines(streams.out, result.lines);
       return result.code;

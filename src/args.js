@@ -70,6 +70,10 @@ export const VERB_FLAGS = {
   // `run.csv` writes the fold beside the log it read, so the one flag it reads is which run - the same
   // one `status` takes, and for the same reason: a run is named by its whole stamp and never by a path.
   'run.csv': { booleans: [], values: ['run'] },
+  // `export` hands an edition to someone else, so it reads where the copy lands and which run it is:
+  // `--out` is a directory - the verb makes it, and refuses one that already holds files - and `--run`
+  // is the same stamp `run.csv` and `status` take, because the edition is a run and not the newest one.
+  export: { booleans: [], values: ['out', 'run'] },
   // `run` renders the edition `plan` priced: `--template` and `--vars` choose it the same way, and
   // `--limit` renders a prefix, which is how a first edition is tried before the whole grid is spent.
   // `--max-minutes` stops at the first image boundary past a budget, so a run longer than the evening

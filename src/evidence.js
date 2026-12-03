@@ -16,11 +16,23 @@
 // the same bytes twice, so a stale export is fixed by rerunning the verb and not by editing a report.
 // `export` refuses a target that already holds files for the opposite reason - it copies the artefacts
 // of an edition, and a half-merged copy of those is nobody's edition.
+//
+// `export` is the same fold read as a list of files: the images and the sidecars of the steps the log
+// calls done, and nothing else. It never asks `images/` what to copy, for the reason above - a PNG
+// nobody rendered cannot leave the tree any more than it can become a row - and it judges every source
+// before it writes the first byte, because a copy that stopped halfway would leave a directory that
+// looks like an edition and is one file short of the one the record describes. The sidecar lands
+// before its image, the order `shots.js` writes them in, so a kill mid-copy leaves a record with no
+// image and never an image nobody can explain.
 
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+import { EnvironmentError, PlanError } from './errors.js';
 import { writeAtomic } from './fsx.js';
 import { readEvents } from './journal.js';
 import { NAME_PATTERN } from './naming.js';
-import { EVENTS_FILE, RUNS_DIR, RUN_CSV, eventsPath, runCsvPath } from './paths.js';
+import { EVENTS_FILE, IMAGES_DIR, RUNS_DIR, RUN_CSV, eventsPath, imagePath, runCsvPath, sidecarPath } from './paths.js';
 import { emptyState, fold, stepList } from './state.js';
 import { chooseStamp } from './status.js';
 
@@ -98,4 +110,95 @@ export function runCsv(options = {}) {
   for (const warning of state.warnings) lines.push(`warn  ${warning.message}`);
   lines.push(`${'wrote'.padEnd(LABEL_WIDTH)}${where} - ${rows.length} ${rows.length === 1 ? 'step' : 'steps'}`);
   return { code: 0, lines, rows };
+}
+
+/**
+ * The target an edition lands in, refused unless it is empty or not there yet. Two exports merged into
+ * one directory is neither edition, and an export that found a stale one would look finished; a path
+ * that is a file is the same refusal with a shorter story. Both are the operator's `--out`, so both are
+ * plan errors - only a directory the machine will not let us read is the machine's.
+ */
+function emptyTarget(dir, where) {
+  let entries;
+  try {
+    entries = readdirSync(dir);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return;
+    if (error?.code === 'ENOTDIR') throw new PlanError(`${where} is a file, and export copies into a directory`);
+    throw new EnvironmentError(`${where} cannot be read: ${error.message}`);
+  }
+  if (entries.length > 0) {
+    const files = `${entries.length} ${entries.length === 1 ? 'file' : 'files'}`;
+    throw new PlanError(`${where} already holds ${files} - an edition is never merged into half of one`);
+  }
+}
+
+/**
+ * One done step's two files, as `naming.js` and the log spell them, and a refusal when either is not
+ * there: the log calls the step done and the edition is missing its record of it, so this is a hole to
+ * report and not a file to skip. `statSync` answers before anything is copied, which is what makes the
+ * refusal leave the target untouched rather than half full.
+ */
+function sourcesOf(root, stamp, step) {
+  const ordinal = String(step.step).padStart(STEP_WIDTH, '0');
+  const stem = stemOf(step.image);
+  if (stem === '') {
+    throw new PlanError(
+      `step ${ordinal} is done and the log names ${JSON.stringify(step.image ?? null)}, which is not a file a run would build`,
+    );
+  }
+  const sidecar = sidecarPath(root, stamp, stem);
+  const image = imagePath(root, stamp, stem);
+  for (const file of [sidecar, image]) {
+    let there = false;
+    try {
+      there = statSync(file).isFile();
+    } catch {
+      there = false;
+    }
+    if (!there) {
+      const missing = `${RUNS_DIR}/${stamp}/${IMAGES_DIR}/${path.basename(file)}`;
+      throw new PlanError(
+        `${missing} is missing, and the log calls step ${ordinal} done - export copies a whole edition or none of it`,
+      );
+    }
+  }
+  return { sidecar, image };
+}
+
+/**
+ * `{ code, lines, files }`, shaped like `runCsv`. Every code is 0: the refusals are thrown as plan
+ * errors, because each one is something about the project the operator can fix - an `--out` that holds
+ * a directory of someone else's files, or a log whose done step is not on disk. The run is chosen by
+ * the same function `status` uses, so the edition a person exports is the run they were just told about.
+ */
+export function exportEdition(options = {}) {
+  const { root = process.cwd(), run = '', out = '' } = options;
+  const given = String(out ?? '').trim();
+  if (given === '') throw new PlanError('export needs --out DIR: the directory an edition is copied into');
+
+  const stamp = chooseStamp(root, run, 'there is nothing to export yet');
+  const read = readEvents(eventsPath(root, stamp), { where: `${RUNS_DIR}/${stamp}/${EVENTS_FILE}` });
+  const state = fold(read.events, emptyState(read.warnings));
+  const done = stepList(state).filter((step) => step.status === 'done');
+  if (done.length === 0) {
+    throw new PlanError(`no step in ${RUNS_DIR}/${stamp}/ is done, and there is nothing to export yet`);
+  }
+
+  const target = path.resolve(root, given);
+  emptyTarget(target, given);
+  const files = done.map((step) => sourcesOf(root, stamp, step));
+
+  for (const { sidecar, image } of files) {
+    for (const source of [sidecar, image]) {
+      writeAtomic(path.join(target, path.basename(source)), readFileSync(source));
+    }
+  }
+
+  const lines = [];
+  for (const warning of state.warnings) lines.push(`warn  ${warning.message}`);
+  const copied = files.length * 2;
+  const steps = `${done.length} of ${state.counts.planned} ${state.counts.planned === 1 ? 'step' : 'steps'}`;
+  lines.push(`${'wrote'.padEnd(LABEL_WIDTH)}${given} - ${copied} ${copied === 1 ? 'file' : 'files'} from ${steps}`);
+  return { code: 0, lines, files: copied };
 }
