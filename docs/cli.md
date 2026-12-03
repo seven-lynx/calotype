@@ -20,7 +20,7 @@ section below says which of these its verb can return.
 Four things hold for every verb. It takes `--help`/`-h` and `--version`/`-v` without reading anything
 else. It operates on `CALOTYPE_ROOT` when that is set, and on the working directory otherwise. A
 boolean flag takes `=true|false|1|0`, and any other word is a plan error naming the flag. And nothing
-writes outside `runs/` except `init`.
+writes outside `runs/` except `init` and `export`, the second only where `--out` says.
 
 ## calotype init
 
@@ -122,7 +122,8 @@ says ended. The output is the warnings, then a `stop` line if there was one, the
   behind), 3 (the plan is wrong), 4 (aborted, or out of budget: the log is whole and a `resume`
   finishes it).
 - Writes `runs/<stamp>/run.json`, `runs/<stamp>/events.jsonl`, and
-  `runs/<stamp>/images/NNNN__slug__sSS.png` with a `.json` sidecar beside each image.
+  `runs/<stamp>/images/NNNN__slug__sSS.png` with a `.json` sidecar beside each image. `run.csv` is
+  not one of them: the spreadsheet is `calotype run.csv` folding this log, after the fact.
 
 ## calotype resume
 
@@ -173,6 +174,72 @@ one of those still exits 0, because the report was made.
   `runs/` cannot be read.
 - Reads one file. No config, no engine, no clock, so `status` reports on a run and never on the
   machine.
+
+## calotype run.csv
+
+```powershell
+calotype run.csv [--run STAMP]
+```
+
+The fold of a run's log as a spreadsheet, written beside the log it was read from:
+`runs/<stamp>/run.csv`, one row per step the edition planned - the ones that happened and the ones
+that did not - with the columns `step`, `name`, `seed`, `status`, `image` and `sidecar`.
+
+`name` is the slug in the file name the log recorded, and the row is read from the record rather
+than from listing `images/`, so a run whose images were deleted writes the same rows a whole one
+does. `status` is the fold's own word for the step, so the spreadsheet and `calotype status` cannot
+disagree about step 4, and a failed step keeps the seed `step.start` named. Every code is 0: the
+file is derived and rewritten whole, so folding twice writes the same bytes, and a damaged log is a
+`warn` line above the `wrote` line instead of a refusal.
+
+- `--run STAMP` - which run. The default is the newest in `runs/`.
+- Exits 0, or 3 for a stamp that does not exist (the refusal lists the ones that do), or 2 when
+  `runs/` cannot be read.
+- Writes `runs/<stamp>/run.csv` and nothing else. No config, no engine, no clock.
+
+## calotype export
+
+```powershell
+calotype export --out DIR [--run STAMP]
+```
+
+An edition handed to someone else: the images the log calls `done`, each with the sidecar beside
+it, copied flat into `DIR` - no `images/` under it, because the recipient wants the pictures and
+their prompts rather than this project's layout. The last line is
+`wrote   editions/smoke - 6 files from 3 of 4 steps`.
+
+The target has to be empty or not there yet: two editions merged into one directory is neither, and
+an `--out` that already holds files is refused before anything is copied. The log is the plan, so a
+step it calls done whose image or sidecar is missing is a refusal and not a skip - half an edition
+that looks whole is the failure this verb exists to prevent.
+
+- `--out DIR` - where the copy lands, resolved against the project root. A directory that is not
+  empty, or a path that is a file, is a plan error.
+- `--run STAMP` - which run. The default is the newest.
+- Exits 0, 3 (no `--out`, a target that is not empty, no step done, a done step whose files are
+  gone, a stamp that does not exist), or 2 when a directory cannot be read.
+- Writes only inside `DIR`: two files per done step, each through `writeAtomic`.
+
+## calotype verify
+
+```powershell
+calotype verify [--run STAMP]
+```
+
+Re-hashes the pixels the log calls done: one line per image, starting `ok`, `FAIL` or `skip`, then
+a summary `3 images, 2 ok, 1 FAIL, 0 skip`. Each image is compared twice - its `sha256` and byte
+count against the sidecar beside it, and its `sha256` against the digest the `step.done` event
+recorded - and a record that disagrees gets its own line, because a sidecar that moved and a log
+that disagrees are two different faults.
+
+A `skip` is a check that could not be made and not a pass: the log recorded no digest for that
+step, so only the sidecar was compared. A run with no done step prints one `skip` line and exits 0.
+Nothing is written and no socket is opened: the verb reads the PNG, the sidecar and the log.
+
+- `--run STAMP` - which run. The default is the newest.
+- Exits 0 when every image agrees, 1 when any line is `FAIL` (the edition on disk is not the one
+  the log recorded), 3 for a stamp that does not exist, 2 when a file cannot be read.
+- Writes nothing.
 
 ## calotype eject
 

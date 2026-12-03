@@ -100,12 +100,23 @@ const FAILURES = [
   ['## exit 3 - the plan is wrong', 'asks for {{surface}}'],
   ['## exit 3 - the plan is wrong', 'there is nothing to resume'],
   ['## exit 3 - the plan is wrong', 'no runs in runs/'],
+  ['## exit 3 - the plan is wrong', '--run takes a stamp, not a path'],
+  ['## exit 3 - the plan is wrong', 'export needs --out DIR'],
+  ['## exit 3 - the plan is wrong', 'is never merged into half of one'],
+  ['## exit 3 - the plan is wrong', 'is a file, and export copies into a directory'],
+  ['## exit 3 - the plan is wrong', 'export copies a whole edition or none of it'],
+  ['## exit 3 - the plan is wrong', 'there is nothing to export yet'],
   ['## exit 2 - the machine', 'engine unreachable at http://127.0.0.1:8188/system_stats: fetch failed'],
   ['## exit 2 - the machine', 'engine answered 400 at /prompt'],
   ['## exit 2 - the machine', 'not a verb: runn'],
+  ['## exit 2 - the machine', 'cannot be read:'],
   ['## exit 1 - a check found something', 'is not a whole line'],
   ['## exit 1 - a check found something', 'is not an event'],
   ['## exit 1 - a check found something', 'comes after seq'],
+  ['## exit 1 - a check found something', 'its sidecar records'],
+  ['## exit 1 - a check found something', 'the log recorded'],
+  ['## exit 1 - a check found something', 'records no sha256'],
+  ['## exit 1 - a check found something', 'is missing, and the log calls step'],
   ['## exit 4 - a stop you asked for', 'paused on SIGINT'],
   ['## exit 4 - a stop you asked for', 'budget ran out'],
   ['## exit 4 - a stop you asked for', 'aborted on SIGINT'],
@@ -173,6 +184,19 @@ test('the README docs table links every page in docs/', () => {
 });
 
 
+// The run section is where a reader looks for what a run leaves behind, and the spreadsheet is not
+// one of them: `calotype run.csv` folds the log after the fact. A page that lists the directory and
+// stops at `images/` leaves the fifth file to be discovered by `help`.
+test('the calotype run section names the spreadsheet its log folds into', () => {
+  const body = section(page('cli.md'), '## calotype run');
+  assert.match(
+    body,
+    /run\.csv/,
+    'the calotype run section never names run.csv, which `calotype run.csv` writes from that log',
+  );
+});
+
+
 // `calotype help` is the surface a person meets first, and `args.js` is the grammar. When the two
 // disagree the page is wrong, because the grammar is what runs: `--live=true` reading as text was a
 // help line nobody had written, not a bug in the parser.
@@ -191,4 +215,19 @@ test('calotype help names every flag the grammar reads', async () => {
   // The layout line is the one a reader trusts before looking in `runs/`: it names the manifest the
   // code writes (`run.json`), not the `run.log` it never did.
   assert.match(text, /run\.json, events\.jsonl/, 'calotype help lists the run directory without its manifest');
+});
+
+// The other half of the same join: a verb that arrived in `args.js` and not on the screen is a verb
+// nobody finds. The flags test would pass for a verb whose name was never printed, so this one asks
+// for the name itself - `calotype run.csv` and `calotype export` were exactly that shape.
+test('calotype help names every verb the grammar has', async () => {
+  const { streams, out } = capture();
+  assert.equal(await main(['help'], streams), 0);
+  const text = out.join('\n');
+  for (const verb of VERBS) {
+    assert.ok(
+      text.includes(`calotype ${verb}`),
+      `calotype help never names \`calotype ${verb}\`, so a verb that works is missing from the screen`,
+    );
+  }
 });

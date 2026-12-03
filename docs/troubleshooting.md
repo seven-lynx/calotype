@@ -29,6 +29,13 @@ something (or a bug in this tool), and 4 is a stop you asked for. `docs/cli.md` 
 | `calls 2 of 3 steps done and 0 skipped - there is nothing to resume` | the edition is finished, and a verb that renders nothing is the empty pass this project does not print | nothing to do |
 | `no runs in runs/` | no run has been written, so there is no log to report on | `calotype run`, then `calotype status` |
 | `no run "2026-12-02" (have: none in runs/)` | a stamp is the whole directory name, in UTC | copy one from the list the refusal prints |
+| `--run takes a stamp, not a path: "../elsewhere"` | a stamp is one directory name, and `..` in a flag is how a verb reads a directory nobody in this project wrote | name the directory, not a path to it |
+| `export needs --out DIR: the directory an edition is copied into` | an edition is copied where someone says, and there is no default target | `calotype export --out editions/smoke` |
+| `editions/smoke already holds 3 files - an edition is never merged into half of one` | two editions in one directory is neither edition, and a stale one would look finished | empty the directory, or name a new one |
+| `editions/smoke is a file, and export copies into a directory` | `--out` named a path that exists and is not a directory | name a directory, or delete the file |
+| `runs/<stamp>/images/0002__...png is missing, and the log calls step 0002 done - export copies a whole edition or none of it` | the log says the step happened and the file is not on disk, so the edition is a hole | restore the file, or export a run that is whole |
+| `no step in runs/<stamp>/ is done, and there is nothing to export yet` | no image in that run is one the log calls done | finish it with `calotype resume`, then export |
+| `no runs in runs/ - a run writes one under its stamp, and there is nothing to export yet` | the project holds no run at all, in the wording `export` and `verify` give the refusal | `calotype run`, then the verb again |
 
 ## exit 2 - the machine
 
@@ -39,6 +46,7 @@ something (or a bug in this tool), and 4 is a stop you asked for. `docs/cli.md` 
 | `engine answered 400 at /prompt: KSampler (node 3) - ...` | the graph asked for a node or an input this installation has not got, and the engine named the node | fix that node in `graphs/<family>.json`, or install what it names |
 | `engine did not finish within 1800 s` | a step outlived the 30-minute deadline, and the steps the log calls done stay done | `calotype resume` finishes the rest |
 | `runs/<stamp> cannot be created` | the directory cannot be written: permissions, a read-only drive, no space | fix the path or the drive |
+| `runs/<stamp>/images/0002__...png cannot be read: EACCES: permission denied` | the file is there and the machine will not hand it over, so `verify` reports the machine rather than a bad image | fix the permission or the drive, then run it again |
 | `not a verb: runn` | the first word is not a verb | `calotype help` |
 
 ## exit 1 - a check found something
@@ -50,6 +58,12 @@ something (or a bug in this tool), and 4 is a stop you asked for. `docs/cli.md` 
 | `warn  runs/<stamp>/events.jsonl:12 is not a whole line` | a kill landed mid-write; the half-written line is dropped and everything before it stands | nothing: the run is what the rest of the log says |
 | `warn  runs/<stamp>/events.jsonl:9 is not an event - the log was edited` | a line that is not this tool's, in the middle of the log | the events around it are still true; stop editing the log |
 | `warn  seq 7 comes after seq 9: the log was edited` | `seq` increases by one per event, and a log that goes backwards was edited | the fold reports it instead of guessing; work from the evidence you have |
+| `FAIL  runs/<stamp>/images/0002__...png  is missing, and the log calls step 0002 done` | the log says the image was written and the file is gone: a hole in the edition, and `verify` says so rather than skipping it | restore the file, or render the run again |
+| `FAIL  runs/<stamp>/images/0002__...png  sha256 1a2b3c4d5e6f is not the 9f8e7d6c5b4a its sidecar records` | the PNG changed after the run wrote it, or the record beside it did | a re-encode is not a render: find what rewrote the file before trusting it |
+| `FAIL  runs/<stamp>/images/0002__...png  sha256 1a2b3c4d5e6f is not the 9f8e7d6c5b4a the log recorded` | the sidecar agrees and the log does not, so the record of the run itself moved | the log is the record; one digest apart is a file that changed after the run |
+| `FAIL  runs/<stamp>/images/0002__...png  412334 bytes on disk, and its sidecar records 412330` | the byte count is a second, independent check of the same file | the same fix as the digest: something rewrote it |
+| `FAIL  runs/<stamp>/images/0002__....json  records no sha256, so there is nothing to compare the pixels with` | a sidecar this tool did not write, or one that was edited | rewrite the sidecar by rendering the step again, and keep the file you have |
+| `skip  runs/<stamp>/images/0002__...png  the log recorded no sha256 for step 0002, so only the sidecar was compared` | a `step.done` from before the digest was recorded has nothing to compare against, and a skip is not a pass | nothing: the sidecar check still held, and a skip never moves the code |
 
 ## exit 4 - a stop you asked for
 
@@ -66,4 +80,3 @@ something (or a bug in this tool), and 4 is a stop you asked for. `docs/cli.md` 
 - `docs/install.md` - ComfyUI, the weights and the eject proof, which is where exit 2 usually ends.
 - `docs/prompts.md` - the `warn` lines a `plan` prints about the sentence.
 
-| `--run takes a stamp, not a path` | `..` in a flag is how a verb reads a directory nobody in this project wrote | name the directory, not a path to it |

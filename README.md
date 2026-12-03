@@ -59,7 +59,7 @@ calotype.json          engine url, ComfyUI home, ollama url, default profile
 profiles/*.json        model files, size, steps, licence, expected VRAM
 templates/*.md         a prompt family, with frontmatter
 vars/*.csv             the grid a template is expanded over
-runs/<stamp>/          run.json, events.jsonl, images/ - never committed
+runs/<stamp>/          run.json, events.jsonl, images/ - never committed, and run.csv once folded
 ```
 
 ## Docs
@@ -84,10 +84,13 @@ Every verb `calotype help` lists works, and a verb appears there only once it do
 | `run` | renders the edition one image at a time, appending to the log as it goes |
 | `resume` | finishes the steps a run's log does not call done, at the seeds it recorded |
 | `status` | prints the fold of a run's log, with `--json` for a script |
+| `run.csv` | folds that log into `runs/<stamp>/run.csv`: one row per planned step |
+| `export` | copies the images the log calls done, with their records, into an empty `--out` directory |
+| `verify` | re-hashes those images against the sidecar and the log, and exits 1 when one disagrees |
 | `eject` | unloads the models and prints the GiB the engine reports as freed |
 | `help` | the whole surface on one screen |
 
-S6 (`run.csv`, `export`, `verify`), S7 (`ollama`, `expand`, `critic`) and the npm release are not
+S7 (`ollama`, `expand`, `critic`) and the npm release are not
 built and are not promised. What comes next is kept in a local plan record beside the working tree,
 deliberately not part of this repository: stages, acceptance criteria and the defects in the code
 that exists are working notes, and a public tree carries claims rather than drafts.

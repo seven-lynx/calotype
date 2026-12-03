@@ -49,6 +49,10 @@ usage
                                       (default: the newest run in runs/)
   calotype status [--run STAMP]       the fold of a run's log: what is done and what is left
         [--json]                      (default: the newest run in runs/)
+  calotype run.csv [--run STAMP]      the same fold as a spreadsheet, written beside the log
+  calotype export [--out DIR]         copy the images the log calls done, and their records
+        [--run STAMP]                 (default: the newest run in runs/)
+  calotype verify [--run STAMP]       re-hash those images: exit 1 when one disagrees
   calotype eject                      unload the models, then print the GiB that came back
   calotype help                       this text
   calotype --version
@@ -68,6 +72,7 @@ a project holds
   templates/*.md      a prompt family, with frontmatter
   vars/*.csv          the grid a template is expanded over
   runs/<stamp>/       run.json, events.jsonl, images/ - never committed
+                      and run.csv, once the log is folded into a spreadsheet
 
 exit codes
   0 done   1 a check failed   2 environment error   3 plan error   4 budget stop`;
