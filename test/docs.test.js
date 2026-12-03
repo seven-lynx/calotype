@@ -89,6 +89,7 @@ test('docs/cli.md documents no verb the grammar has not got', () => {
   for (const heading of headings) {
     assert.ok(HEADINGS.includes(heading), `docs/cli.md documents \`calotype ${heading}\`, and that is not a verb`);
   }
+});
 
 // The sentences an operator actually meets, with the section each one belongs in. Not every string
 // `src/` can throw - a test that pinned all of them would fail on every rewording - but one per
@@ -190,6 +191,4 @@ test('calotype help names every flag the grammar reads', async () => {
   // The layout line is the one a reader trusts before looking in `runs/`: it names the manifest the
   // code writes (`run.json`), not the `run.log` it never did.
   assert.match(text, /run\.json, events\.jsonl/, 'calotype help lists the run directory without its manifest');
-});
-
 });
