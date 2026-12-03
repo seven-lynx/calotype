@@ -59,7 +59,7 @@ calotype.json          engine url, ComfyUI home, ollama url, default profile
 profiles/*.json        model files, size, steps, licence, expected VRAM
 templates/*.md         a prompt family, with frontmatter
 vars/*.csv             the grid a template is expanded over
-runs/<stamp>/          events.jsonl, run.log, images/ - never committed
+runs/<stamp>/          run.json, events.jsonl, images/ - never committed
 ```
 
 ## Docs

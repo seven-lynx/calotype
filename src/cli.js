@@ -55,12 +55,18 @@ usage
 environment
   CALOTYPE_ROOT       the directory to operate on (default: the working directory)
 
+flags
+  --help, -h          this text, for any verb
+  --version, -v       the version, and nothing else
+  a boolean takes =true|false|1|0, and any other word is a plan error naming the flag
+  a flag belongs to the verb that reads it, so eject --live is refused and doctor is named
+
 a project holds
   calotype.json       engine url, ComfyUI home, ollama url, default profile
   profiles/NAME.json  model files, size, steps, licence, expected VRAM
   templates/*.md      a prompt family, with frontmatter
   vars/*.csv          the grid a template is expanded over
-  runs/<stamp>/       events.jsonl, run.log, images/ - never committed
+  runs/<stamp>/       run.json, events.jsonl, images/ - never committed
 
 exit codes
   0 done   1 a check failed   2 environment error   3 plan error   4 budget stop`;

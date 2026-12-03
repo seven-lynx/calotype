@@ -11,6 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
 import { VERB_FLAGS } from '../src/args.js';
+import { main } from '../src/cli.js';
 
 const DOCS = new URL('../docs/', import.meta.url);
 const ROOT = new URL('../', import.meta.url);
@@ -31,6 +32,17 @@ function file(name) {
   } catch {
     return '';
   }
+}
+
+/** The two streams `main` writes to, and the lines it put there. */
+function capture() {
+  const out = [];
+  const err = [];
+  return {
+    streams: { out: (line = '') => out.push(line), err: (line = '') => err.push(line) },
+    out,
+    err,
+  };
 }
 
 /** The lines under `## <heading>`, up to the next `## `. '' when the heading is absent. */
@@ -157,6 +169,27 @@ test('the README docs table links every page in docs/', () => {
     assert.ok(readme.includes(`(docs/${name})`), `the README docs table has no row for docs/${name}`);
   }
   assert.ok(!readme.includes('(docs/plan.md)'), 'the README links docs/plan.md, which is excluded from git');
+});
+
+
+// `calotype help` is the surface a person meets first, and `args.js` is the grammar. When the two
+// disagree the page is wrong, because the grammar is what runs: `--live=true` reading as text was a
+// help line nobody had written, not a bug in the parser.
+test('calotype help names every flag the grammar reads', async () => {
+  const { streams, out } = capture();
+  assert.equal(await main(['help'], streams), 0);
+  const text = out.join('\n');
+  for (const [verb, { booleans, values }] of Object.entries(VERB_FLAGS)) {
+    for (const name of [...booleans, ...values]) {
+      assert.ok(text.includes(`--${name}`), `calotype help never names --${name}, which ${verb} reads`);
+    }
+  }
+  assert.match(text, /-h\b/, 'calotype help does not name -h');
+  assert.match(text, /-v\b/, 'calotype help does not name -v');
+  assert.match(text, /true\|false\|1\|0/, 'calotype help does not say what a boolean flag accepts');
+  // The layout line is the one a reader trusts before looking in `runs/`: it names the manifest the
+  // code writes (`run.json`), not the `run.log` it never did.
+  assert.match(text, /run\.json, events\.jsonl/, 'calotype help lists the run directory without its manifest');
 });
 
 });
