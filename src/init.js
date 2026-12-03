@@ -25,10 +25,17 @@ const GRAPH = readFileSync(new URL('../graphs/flux2.json', import.meta.url), 'ut
  * The three files a graph reads, named the way docs/install.md lays ComfyUI out. They are kept in
  * one object because `files` is derived from them: a profile whose `files` disagrees with its
  * `model` is a weights check that passes on a machine with no weights.
+ *
+ * The names are the ones the repositories publish, and a hyphen out of place is the whole defect:
+ * `black-forest-labs/FLUX.2-klein-4b-fp8` for the transformer, `Comfy-Org/Flux-2-Klein-4B` under
+ * `split_files/text_encoders` for the encoder - bf16, because that repo ships no fp8 build and the
+ * only quantized one is fp4, which is Blackwell - and `Comfy-Org/flux2-dev` for the VAE. A name
+ * nobody publishes is a `doctor` check that can only fail and a `run` that submits a `unet_name` the
+ * engine has never heard of, which is a node error and not a missing file.
  */
 const WEIGHTS = {
-  model: 'flux2-klein-4b-fp8.safetensors',
-  textEncoder: 'qwen3-4b-fp8.safetensors',
+  model: 'flux-2-klein-4b-fp8.safetensors',
+  textEncoder: 'qwen_3_4b.safetensors',
   vae: 'flux2-vae.safetensors',
 };
 

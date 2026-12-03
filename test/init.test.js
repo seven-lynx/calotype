@@ -32,14 +32,20 @@ test('init writes what a first doctor can read, and nothing it cannot', (t) => {
   assert.match(result.lines.at(-1), /^next\s+calotype doctor$/);
 });
 
-test('the profile init writes names the weights, so the check can fail on a machine without them', (t) => {
+// The three names are the files ComfyUI actually publishes, with the repository named beside each:
+// a default that names a file nobody ships is a weights check `doctor` can only fail, and a `run`
+// that submits a `unet_name` the engine has never heard of.
+test('the profile init writes names the files ComfyUI ships', (t) => {
   const root = makeRoot();
   t.after(() => remove(root));
   init({ root });
   const profile = loadProfile(root, 'klein-4b-fp8');
   assert.deepEqual(profile.files, [
-    'models/diffusion_models/flux2-klein-4b-fp8.safetensors',
-    'models/text_encoders/qwen3-4b-fp8.safetensors',
+    // black-forest-labs/FLUX.2-klein-4b-fp8
+    'models/diffusion_models/flux-2-klein-4b-fp8.safetensors',
+    // Comfy-Org/Flux-2-Klein-4B, split_files/text_encoders (bf16; there is no fp8 encoder to name)
+    'models/text_encoders/qwen_3_4b.safetensors',
+    // Comfy-Org/flux2-dev, split_files/vae
     'models/vae/flux2-vae.safetensors',
   ]);
 });
