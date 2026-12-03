@@ -1,4 +1,4 @@
-// init writes four files and one ignore line, and a second run touches none of them. The
+// init writes five files and one ignore line, and a second run touches none of them. The
 // profile it writes is the licence-clean one: an init that provisions a non-commercial model
 // would be a trap for whoever runs the tool next, and the trap would be invisible until a
 // client asked where the image came from.

@@ -1,7 +1,8 @@
-// `init` is the only verb that provisions a project, and it writes exactly the four things a
-// first `doctor` can read: the config, one profile, one template, and one vars grid. The grid
-// matters more than it looks: a single-row CSV is what makes the second run a batch instead of
-// a repeat.
+// `init` is the only verb that provisions a project, and it writes exactly the five things a first
+// `doctor` can read: the config, one profile, one template, one vars grid, and the graph that
+// profile names. The grid matters more than it looks: a single-row CSV is what makes the second
+// run a batch instead of a repeat. The graph matters because a profile that names a file nobody
+// wrote is a render that fails after `doctor` said the project was fine.
 //
 // Idempotent: a second run keeps what is there and says so, because `init` is run again by
 // everyone who clones. It overwrites only with `--force`, since a profile carries a licence
@@ -11,7 +12,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { DEFAULTS } from './config.js';
-import { PROFILES_DIR, TEMPLATES_DIR, VARS_DIR, profilesDir, templatesDir, varsDir } from './paths.js';
+import { GRAPHS_DIR, PROFILES_DIR, TEMPLATES_DIR, VARS_DIR, graphsDir, profilesDir, templatesDir, varsDir } from './paths.js';
+
+/**
+ * The graph `init` copies in, read from this package rather than repeated here: the shipped file
+ * is the one the suite loads, and two copies of a node chain would drift the first time a node is
+ * renamed upstream.
+ */
+const GRAPH = readFileSync(new URL('../graphs/flux2.json', import.meta.url), 'utf8');
 
 /**
  * The three files a graph reads, named the way docs/install.md lays ComfyUI out. They are kept in
@@ -45,6 +53,7 @@ function weightFiles(profile) {
  */
 const PROFILE = {
   note: 'FLUX.2 klein 4B, Apache-2.0: unrestricted commercial use. Set files to the names your ComfyUI installation has.',
+  graph: 'flux2',
   ...WEIGHTS,
   width: 1024,
   height: 1024,
@@ -107,7 +116,7 @@ export function init({ root = process.cwd(), force = false } = {}) {
   const lines = [];
   const written = [];
 
-  for (const dir of [templatesDir(root), profilesDir(root), varsDir(root)]) {
+  for (const dir of [templatesDir(root), profilesDir(root), varsDir(root), graphsDir(root)]) {
     if (existsSync(dir)) {
       lines.push(`kept   ${dir}`);
     } else {
@@ -121,6 +130,7 @@ export function init({ root = process.cwd(), force = false } = {}) {
     ['profile', `${PROFILES_DIR}/klein-4b-fp8.json`, `${JSON.stringify(PROFILE, null, 2)}\n`],
     ['template', `${TEMPLATES_DIR}/smoke.md`, TEMPLATE],
     ['vars', `${VARS_DIR}/example.csv`, VARS],
+    ['graph', `${GRAPHS_DIR}/flux2.json`, GRAPH],
   ];
 
   for (const [, relative, text] of files) {

@@ -17,6 +17,7 @@ export const CONFIG_FILE = 'calotype.json';
 export const TEMPLATES_DIR = 'templates';
 export const VARS_DIR = 'vars';
 export const PROFILES_DIR = 'profiles';
+export const GRAPHS_DIR = 'graphs';
 
 export function runsDir(root = process.cwd()) {
   return path.join(root, RUNS_DIR);
@@ -66,6 +67,10 @@ export function varsDir(root = process.cwd()) {
 
 export function profilesDir(root = process.cwd()) {
   return path.join(root, PROFILES_DIR);
+}
+
+export function graphsDir(root = process.cwd()) {
+  return path.join(root, GRAPHS_DIR);
 }
 
 /**

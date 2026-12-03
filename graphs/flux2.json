@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "family": "flux2",
+  "note": "FLUX.2 klein 4B text to image, API format, nodes and links as Comfy-Org/workflow_templates ships them. model, textEncoder and vae are literals from the model page: a profile's own three names fill them, so an fp8 build and a bf16 build are one graph.",
+  "requires": [
+    "UNETLoader",
+    "CLIPLoader",
+    "VAELoader",
+    "CLIPTextEncode",
+    "Flux2Scheduler",
+    "CFGGuider",
+    "KSamplerSelect",
+    "RandomNoise",
+    "SamplerCustomAdvanced",
+    "EmptyFlux2LatentImage",
+    "VAEDecode",
+    "SaveImage"
+  ],
+  "declare": {
+    "model": { "node": "unet", "input": "unet_name" },
+    "textEncoder": { "node": "clip", "input": "clip_name" },
+    "vae": { "node": "vae", "input": "vae_name" },
+    "prompt": { "node": "positive", "input": "text" },
+    "negative": { "node": "negative", "input": "text" },
+    "seed": { "node": "noise", "input": "noise_seed" },
+    "steps": { "node": "schedule", "input": "steps" },
+    "width": [
+      { "node": "schedule", "input": "width" },
+      { "node": "latent", "input": "width" }
+    ],
+    "height": [
+      { "node": "schedule", "input": "height" },
+      { "node": "latent", "input": "height" }
+    ],
+    "cfg": { "node": "guider", "input": "cfg" },
+    "sampler": { "node": "select", "input": "sampler_name" }
+  },
+  "graph": {
+    "unet": {
+      "class_type": "UNETLoader",
+      "inputs": { "unet_name": "flux-2-klein-4b.safetensors", "weight_dtype": "default" }
+    },
+    "clip": {
+      "class_type": "CLIPLoader",
+      "inputs": { "clip_name": "qwen_3_4b.safetensors", "type": "flux2", "device": "default" }
+    },
+    "vae": {
+      "class_type": "VAELoader",
+      "inputs": { "vae_name": "flux2-vae.safetensors" }
+    },
+    "positive": {
+      "class_type": "CLIPTextEncode",
+      "inputs": { "clip": ["clip", 0], "text": "" }
+    },
+    "negative": {
+      "class_type": "CLIPTextEncode",
+      "inputs": { "clip": ["clip", 0], "text": "" }
+    },
+    "schedule": {
+      "class_type": "Flux2Scheduler",
+      "inputs": { "steps": 4, "width": 1024, "height": 1024 }
+    },
+    "guider": {
+      "class_type": "CFGGuider",
+      "inputs": { "model": ["unet", 0], "positive": ["positive", 0], "negative": ["negative", 0], "cfg": 1 }
+    },
+    "noise": {
+      "class_type": "RandomNoise",
+      "inputs": { "noise_seed": 0 }
+    },
+    "select": {
+      "class_type": "KSamplerSelect",
+      "inputs": { "sampler_name": "euler" }
+    },
+    "latent": {
+      "class_type": "EmptyFlux2LatentImage",
+      "inputs": { "width": 1024, "height": 1024, "batch_size": 1 }
+    },
+    "sample": {
+      "class_type": "SamplerCustomAdvanced",
+      "inputs": {
+        "noise": ["noise", 0],
+        "guider": ["guider", 0],
+        "sampler": ["select", 0],
+        "sigmas": ["schedule", 0],
+        "latent_image": ["latent", 0]
+      }
+    },
+    "decode": {
+      "class_type": "VAEDecode",
+      "inputs": { "samples": ["sample", 0], "vae": ["vae", 0] }
+    },
+    "save": {
+      "class_type": "SaveImage",
+      "inputs": { "filename_prefix": "calotype", "images": ["decode", 0] }
+    }
+  }
+}
