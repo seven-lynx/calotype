@@ -132,29 +132,44 @@ export function licenseOf(profile) {
   return LICENSES[profile.license] ?? { ok: false, commercial: false, note: 'unknown licence' };
 }
 
-/** Profile names in a project, sorted. A project without the directory has none. */
-export function listProfiles(root = process.cwd()) {
+/**
+ * The profile entries a project holds, sorted by the name each one is known by. Both readers go
+ * through this one list, because two ways of turning a name into a file is how a tool comes to
+ * print a name it then refuses: `listProfiles` strips `.json` case-insensitively while the loader
+ * joined the name it was given, so `Klein.JSON` listed as `Klein` and would not load on a
+ * filesystem that cares about case. A name this list does not carry is refused before any path is
+ * joined, so a name made of `..` cannot walk out of `profiles/`.
+ */
+function profileEntries(root) {
   const dir = profilesDir(root);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((entry) => entry.toLowerCase().endsWith('.json'))
-    .map((entry) => entry.slice(0, -'.json'.length))
-    .sort();
+    .map((entry) => ({ name: entry.slice(0, -'.json'.length), entry }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/** Profile names in a project, sorted. A project without the directory has none. */
+export function listProfiles(root = process.cwd()) {
+  return profileEntries(root).map((candidate) => candidate.name);
 }
 
 /**
  * Load and validate one profile by name, with the file it came from and its hash. The name is the
  * file's stem: two profiles cannot share one, because a directory cannot hold one file twice, and
- * a run's log is read back by the name it was written under. A file that calls itself something
- * else is a plan error rather than a rename, since both names are then in circulation.
+ * a run's log is read back by the name it was written under. It is resolved through the listing
+ * `listProfiles` reads, so a name that listing printed is a name this opens, on every platform. A
+ * file that calls itself something else is a plan error rather than a rename, since both names are
+ * then in circulation.
  */
 export function loadProfile(root, name) {
-  const file = path.join(profilesDir(root), `${name}.json`);
-  if (!existsSync(file)) {
+  const entry = profileEntries(root).find((candidate) => candidate.name === name);
+  if (entry === undefined) {
     const known = listProfiles(root);
     const hint = known.length === 0 ? 'none in this project' : known.join(', ');
     throw new PlanError(`no profile ${JSON.stringify(name)} (have: ${hint})`);
   }
+  const file = path.join(profilesDir(root), entry.entry);
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(file, 'utf8'));

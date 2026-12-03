@@ -127,6 +127,22 @@ test('a missing profile says what the project does have', (t) => {
   assert.throws(() => loadProfile(root, 'hoard'), /no profile "hoard" \(have: klein-4b-fp8\)/);
 });
 
+test('a listed name loads even when the file extension is upper case', (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  write(root, { 'profiles/Klein.JSON': JSON.stringify({ ...PROFILE, name: 'Klein' }) });
+  assert.deepEqual(listProfiles(root), ['Klein']);
+  assert.match(loadProfile(root, 'Klein').file, /Klein\.JSON$/);
+});
+
+test('a name that is not in the listing is refused rather than joined into a path', (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  const { name, ...nameless } = PROFILE;
+  write(root, { ...PROJECT, 'secret.json': JSON.stringify(nameless) });
+  assert.throws(() => loadProfile(root, '../secret'), /no profile "\.\.\/secret"/);
+});
+
 test('a profile that is not JSON is a named plan error', (t) => {
   const root = makeRoot();
   t.after(() => remove(root));
