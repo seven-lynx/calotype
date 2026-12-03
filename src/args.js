@@ -51,7 +51,7 @@ export function parseArgs(argv, booleans = new Set()) {
 }
 
 /** The flags that never take a value. Every one of them is documented in `USAGE`. */
-export const BOOLEANS = new Set(['force', 'live', 'help', 'version']);
+export const BOOLEANS = new Set(['force', 'live', 'help', 'version', 'json']);
 
 /**
  * The flags each verb reads. A verb that is not listed reads nothing but the global `help` and
@@ -64,6 +64,9 @@ export const VERB_FLAGS = {
   // `plan` declares no booleans and two values, so `plan --nope` is refused rather than read and
   // forgotten: a verb that ignores a flag is a verb that reported on a project nobody asked about.
   plan: { booleans: [], values: ['template', 'vars'] },
+  // A document and a table are two renderings of one report, so `--json` is a boolean beside them
+  // and not a third verb; `--run` names one run out of the ones in `runs/`.
+  status: { booleans: ['json'], values: ['run'] },
   help: { booleans: [], values: [] },
 };
 

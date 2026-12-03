@@ -18,6 +18,7 @@ import { createComfy } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
 import { init } from './init.js';
 import { plan } from './plan.js';
+import { status } from './status.js';
 
 // The grammar moved to `src/args.js` and stays reachable from here: the suite drives `parseArgs`
 // from this file, and a second copy is how two grammars start to differ.
@@ -37,6 +38,8 @@ usage
         [--profile NAME]
   calotype plan [--template NAME]     what the edition would be: images, seeds and minutes
         [--vars NAME]                 (default: the only template and grid in the project)
+  calotype status [--run STAMP]       the fold of a run's log: what is done and what is left
+        [--json]                      (default: the newest run in runs/)
   calotype help                       this text
   calotype --version
 
@@ -125,6 +128,19 @@ export async function main(
         config,
         template: typeof opts.template === 'string' ? opts.template : '',
         vars: typeof opts.vars === 'string' ? opts.vars : '',
+      });
+      printLines(streams.out, result.lines);
+      return result.code;
+    }
+
+    if (verb === 'status') {
+      // The log is the record, so this reads one file and folds it: no config, no engine, no clock.
+      // A `status` that probed the engine would report on a machine as well as on a run, and the two
+      // do not have the same fix.
+      const result = status({
+        root,
+        run: typeof opts.run === 'string' ? opts.run : '',
+        json: opts.json === true,
       });
       printLines(streams.out, result.lines);
       return result.code;
