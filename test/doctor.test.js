@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import { doctor } from '../src/doctor.js';
 import { downEngine, fakeEngine } from './fake-engine.js';
-import { PROFILE, PROJECT, makeRoot, remove, write } from './tree.js';
+import { CONFIG, PROFILE, PROJECT, makeRoot, remove, write } from './tree.js';
 
 const noFetch = async () => {
   throw new TypeError('fetch failed');
@@ -31,7 +31,7 @@ test('offline, a clean project passes and says which checks it skipped', async (
   assert.equal(result.code, 0);
   assert.match(text(result), /^skip\s+engine\s+not probed \(pass --live\)$/m);
   assert.equal(engine.calls.stats, 0);
-  assert.match(text(result), /summary\s+4 ok, 0 warn, 0 FAIL, 3 skip/);
+  assert.match(text(result), /summary\s+5 ok, 0 warn, 0 FAIL, 3 skip/);
 });
 
 test('live, a healthy engine reports its version and its memory', async (t) => {
@@ -105,6 +105,36 @@ test('Ollama present is reported with its version', async (t) => {
   const result = await doctor({ root, engine: fakeEngine(), live: true, fetch });
   assert.equal(result.code, 0);
   assert.match(text(result), /^ok\s+ollama\s+0\.40\.13 at http:\/\/127\.0\.0\.1:11434$/m);
+});
+
+test('a LAN url warns, because the render then leaves the machine', async (t) => {
+  const root = project(t, {
+    'calotype.json': `${JSON.stringify({ ...CONFIG, engine: { url: 'http://192.168.1.9:8188', home: '' } }, null, 2)}\n`,
+  });
+  const result = await doctor({ root, engine: fakeEngine(), live: false, fetch: noFetch });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^warn\s+engine\.url\s+http:\/\/192\.168\.1\.9:8188 - not loopback/m);
+});
+
+test('a url with no scheme is a plan error, and nothing is sent to it', async (t) => {
+  const root = project(t, {
+    'calotype.json': `${JSON.stringify({ ...CONFIG, engine: { url: '192.168.1.9:8188', home: '' } }, null, 2)}\n`,
+  });
+  const engine = fakeEngine();
+  const result = await doctor({ root, engine, live: true, fetch: noFetch });
+  assert.equal(result.code, 3);
+  assert.match(text(result), /^FAIL\s+engine\.url\s+192\.168\.1\.9:8188 is not a url/m);
+  assert.match(text(result), /^skip\s+engine\s+not probed: the url above/m);
+  assert.equal(engine.calls.stats, 0);
+});
+
+test('a url that is not http is refused too, because the client speaks http', async (t) => {
+  const root = project(t, {
+    'calotype.json': `${JSON.stringify({ ...CONFIG, engine: { url: 'ws://127.0.0.1:8188', home: '' } }, null, 2)}\n`,
+  });
+  const result = await doctor({ root, engine: fakeEngine(), live: false, fetch: noFetch });
+  assert.equal(result.code, 3);
+  assert.match(text(result), /^FAIL\s+engine\.url\s+ws:\/\/127\.0\.0\.1:8188 is ws: - engine\.url has to be http or https$/m);
 });
 
 test('weights are only checked when the profile lists them and the home is known', async (t) => {

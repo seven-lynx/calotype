@@ -15,9 +15,33 @@ import { licenseOf, loadProfile } from './profiles.js';
 
 const LABEL_WIDTH = 9;
 const GIB = 1024 ** 3;
+const LOOPBACK = /^(localhost|\[::1\]|::1|127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i;
 
 function gib(value) {
   return (value / GIB).toFixed(1);
+}
+
+/**
+ * The address a prompt is sent to, decided before anything is sent. It has to be an http(s) url,
+ * and it should be this machine: a LAN address is how a shared ComfyUI box is set up, so it warns
+ * rather than fails, but the line says it on every run because it is the operator's call whether a
+ * prompt leaves the box. `may` and not `does`: `0.0.0.0` as a target reaches this machine on most
+ * stacks and neither answer is worth guessing at.
+ */
+function checkUrl(value) {
+  const url = String(value ?? '').trim();
+  if (url === '') return { level: 'FAIL', message: 'engine.url is empty', scope: 'plan' };
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { level: 'FAIL', message: `${url} is not a url - engine.url needs a scheme, like http://127.0.0.1:8188`, scope: 'plan' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { level: 'FAIL', message: `${url} is ${parsed.protocol} - engine.url has to be http or https`, scope: 'plan' };
+  }
+  if (LOOPBACK.test(parsed.hostname)) return { level: 'ok', message: url };
+  return { level: 'warn', message: `${url} - not loopback, so a render may leave this machine` };
 }
 
 function format(checks) {
@@ -87,7 +111,12 @@ export async function doctor(options = {}) {
     }
   }
 
-  if (!live) {
+  const url = checkUrl(settings.engine?.url);
+  add(url.level, 'engine.url', url.message, url.scope);
+
+  if (url.level === 'FAIL') {
+    add('skip', 'engine', 'not probed: the url above has to change first');
+  } else if (!live) {
     add('skip', 'engine', 'not probed (pass --live)');
   } else if (engine === null) {
     add('skip', 'engine', 'no engine given to probe');

@@ -232,7 +232,11 @@ export function createComfy({
       return normalizeStats(await call('/system_stats'));
     },
 
-    /** Every node type this installation has. `doctor` uses it to name a missing custom node. */
+    /**
+     * Every node type this installation has, which is how a graph's `class_type` gets checked
+     * against what is installed. Nothing calls it yet: `doctor` names a missing weight file, not a
+     * missing node, and the check that needs this arrives with the graph builder.
+     */
     async objectInfo() {
       return call('/object_info');
     },
