@@ -51,6 +51,51 @@ export function normalizeStats(raw) {
   };
 }
 
+/**
+ * The reason a prompt did not render, or null when there is nothing to report. ComfyUI puts the
+ * cause in an `execution_error` message; the status alone says only that something went wrong, so
+ * the fallback names the status rather than inventing a cause.
+ */
+function historyError(status, message) {
+  if (message !== null && message !== undefined) {
+    return {
+      type: String(message.exception_type ?? 'error'),
+      message: String(message.exception_message ?? 'no exception message'),
+      nodeId: String(message.node_id ?? ''),
+      nodeType: String(message.node_type ?? ''),
+    };
+  }
+  if (status.status_str === 'error') {
+    return { type: 'error', message: 'the engine reported an error without a message', nodeId: '', nodeType: '' };
+  }
+  return null;
+}
+
+/**
+ * `/history/<id>` into the one word a caller branches on. `status.completed` is the only thing
+ * the engine sets when a render finished, so everything else has to be read: a prompt that threw
+ * carries `status_str: error` and an `execution_interrupted` message, and a paused render reports
+ * the same `status_str`, which is why the message list decides and not the string.
+ *
+ * An entry that exists but has produced nothing and failed at nothing is `pending`: the idle
+ * case between the prompt being queued and the first node finishing. `null` is reserved for the
+ * engine having no entry at all, which `history()` reports.
+ */
+export function normalizeHistory(entry) {
+  if (entry === null || entry === undefined) return null;
+  const status = entry.status ?? {};
+  const messages = Array.isArray(status.messages) ? status.messages : [];
+  const detail = (type) => messages.find((pair) => Array.isArray(pair) && pair[0] === type)?.[1] ?? null;
+  const outputs = entry.outputs ?? {};
+
+  if (status.completed === true) return { state: 'done', outputs, error: null, raw: entry };
+  if (detail('execution_interrupted') !== null) return { state: 'cancelled', outputs, error: null, raw: entry };
+  const error = historyError(status, detail('execution_error'));
+  if (error !== null) return { state: 'failed', outputs, error, raw: entry };
+  if (Object.keys(outputs).length > 0) return { state: 'done', outputs, error: null, raw: entry };
+  return { state: 'pending', outputs, error: null, raw: entry };
+}
+
 export function createComfy({
   baseUrl = 'http://127.0.0.1:8188',
   fetch = globalThis.fetch,
@@ -119,12 +164,16 @@ export function createComfy({
       return { promptId, number: Number(answer?.number ?? 0) };
     },
 
-    /** One prompt's history entry, or null while it is still queued or running. */
+    /**
+     * One prompt's history entry, folded to `{ state, outputs, error, raw }`, or null while the
+     * engine has no entry for it at all: a queued prompt is not in `/history` yet, so `null` is
+     * "ask again" and `state: pending` is "it exists, nothing has happened".
+     */
     async history(promptId) {
       const answer = await call(`/history/${encodeURIComponent(promptId)}`);
       if (answer === null) return null;
-      if (answer[promptId] !== undefined) return answer[promptId];
-      return answer.outputs === undefined ? null : answer;
+      const entry = answer[promptId] ?? (answer.outputs !== undefined || answer.status !== undefined ? answer : undefined);
+      return entry === undefined ? null : normalizeHistory(entry);
     },
 
     /**

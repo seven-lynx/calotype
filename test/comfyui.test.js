@@ -88,14 +88,105 @@ test('free asks for both flags, because one of them leaves the latents holding V
   assert.deepEqual(calls[0].body, { unload_models: true, free_memory: true });
 });
 
-test('history answers with the entry, and with null while the job is still running', async () => {
+test('a finished prompt is done, with the outputs it produced', async () => {
   const { fetch } = responder({
-    '/history/abc': { abc: { outputs: { 9: {} }, status: { completed: true } } },
-    '/history/later': {},
+    '/history/abc': {
+      abc: {
+        outputs: { 9: { images: [{ filename: 'a.png', subfolder: '', type: 'output' }] } },
+        status: { status_str: 'success', completed: true, messages: [] },
+      },
+    },
   });
-  const engine = createComfy({ fetch });
-  assert.deepEqual(await engine.history('abc'), { outputs: { 9: {} }, status: { completed: true } });
-  assert.equal(await engine.history('later'), null);
+  const entry = await createComfy({ fetch }).history('abc');
+  assert.equal(entry.state, 'done');
+  assert.deepEqual(entry.outputs, { 9: { images: [{ filename: 'a.png', subfolder: '', type: 'output' }] } });
+  assert.equal(entry.error, null);
+});
+
+test('an errored prompt is failed with its exception message, not done with no images', async () => {
+  const { fetch } = responder({
+    '/history/abc': {
+      abc: {
+        outputs: {},
+        status: {
+          status_str: 'error',
+          completed: false,
+          messages: [
+            ['execution_start', { prompt_id: 'abc' }],
+            [
+              'execution_error',
+              {
+                prompt_id: 'abc',
+                node_id: '6',
+                node_type: 'FluxGuidance',
+                exception_type: 'torch.OutOfMemoryError',
+                exception_message: 'CUDA out of memory',
+              },
+            ],
+          ],
+        },
+      },
+    },
+  });
+  const entry = await createComfy({ fetch }).history('abc');
+  assert.equal(entry.state, 'failed');
+  assert.equal(entry.error.type, 'torch.OutOfMemoryError');
+  assert.equal(entry.error.message, 'CUDA out of memory');
+  assert.equal(entry.error.nodeId, '6');
+  assert.equal(entry.error.nodeType, 'FluxGuidance');
+});
+
+test('an interrupted prompt is cancelled, because a pause is not a failed render', async () => {
+  const { fetch } = responder({
+    '/history/abc': {
+      abc: {
+        outputs: {},
+        status: {
+          status_str: 'error',
+          completed: false,
+          messages: [['execution_interrupted', { prompt_id: 'abc', node_id: '3', node_type: 'KSampler', executed: [] }]],
+        },
+      },
+    },
+  });
+  const entry = await createComfy({ fetch }).history('abc');
+  assert.equal(entry.state, 'cancelled');
+  assert.equal(entry.error, null);
+});
+
+test('an entry with no outputs and no error is pending', async () => {
+  const { fetch } = responder({
+    '/history/abc': { abc: { outputs: {}, status: { status_str: 'success', completed: false, messages: [] } } },
+  });
+  const entry = await createComfy({ fetch }).history('abc');
+  assert.deepEqual({ state: entry.state, outputs: entry.outputs, error: entry.error }, { state: 'pending', outputs: {}, error: null });
+});
+
+test('a failed status with no message still says failed, and says why it cannot say more', async () => {
+  const { fetch } = responder({
+    '/history/abc': { abc: { outputs: {}, status: { status_str: 'error', completed: false, messages: [] } } },
+  });
+  const entry = await createComfy({ fetch }).history('abc');
+  assert.equal(entry.state, 'failed');
+  assert.match(entry.error.message, /without a message/);
+});
+
+test('history keeps the raw entry beside the state it was folded to', async () => {
+  const raw = {
+    prompt: [3, 'abc', {}, {}, ['9']],
+    outputs: { 9: {} },
+    status: { status_str: 'success', completed: true, messages: [] },
+    meta: { 3: {} },
+  };
+  const { fetch } = responder({ '/history/abc': { abc: raw } });
+  const entry = await createComfy({ fetch }).history('abc');
+  assert.deepEqual(Object.keys(entry).sort(), ['error', 'outputs', 'raw', 'state']);
+  assert.deepEqual(entry.raw, raw);
+});
+
+test('history answers null while the engine has no entry for the prompt', async () => {
+  const { fetch } = responder({ '/history/later': {} });
+  assert.equal(await createComfy({ fetch }).history('later'), null);
 });
 
 test('waitForReady polls until the engine answers, and reports what it waited', async () => {
