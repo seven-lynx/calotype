@@ -17,6 +17,7 @@ import { doctor } from './doctor.js';
 import { createComfy } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
 import { init } from './init.js';
+import { plan } from './plan.js';
 
 // The grammar moved to `src/args.js` and stays reachable from here: the suite drives `parseArgs`
 // from this file, and a second copy is how two grammars start to differ.
@@ -34,6 +35,8 @@ usage
   calotype init [--force]             write calotype.json, a profile, a template and a grid
   calotype doctor [--live]            what is missing before a run
         [--profile NAME]
+  calotype plan [--template NAME]     what the edition would be: images, seeds and minutes
+        [--vars NAME]                 (default: the only template and grid in the project)
   calotype help                       this text
   calotype --version
 
@@ -108,6 +111,20 @@ export async function main(
         live: opts.live === true,
         profile: typeof opts.profile === 'string' ? opts.profile : '',
         fetch,
+      });
+      printLines(streams.out, result.lines);
+      return result.code;
+    }
+
+    if (verb === 'plan') {
+      // No engine and no fetch: the verb prices an edition from three files, and a plan that opened
+      // a socket would be a run that stopped after the report.
+      const config = readConfig(root);
+      const result = plan({
+        root,
+        config,
+        template: typeof opts.template === 'string' ? opts.template : '',
+        vars: typeof opts.vars === 'string' ? opts.vars : '',
       });
       printLines(streams.out, result.lines);
       return result.code;

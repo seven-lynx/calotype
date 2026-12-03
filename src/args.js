@@ -61,6 +61,9 @@ export const BOOLEANS = new Set(['force', 'live', 'help', 'version']);
 export const VERB_FLAGS = {
   init: { booleans: ['force'], values: [] },
   doctor: { booleans: ['live'], values: ['profile'] },
+  // `plan` declares no booleans and two values, so `plan --nope` is refused rather than read and
+  // forgotten: a verb that ignores a flag is a verb that reported on a project nobody asked about.
+  plan: { booleans: [], values: ['template', 'vars'] },
   help: { booleans: [], values: [] },
 };
 
