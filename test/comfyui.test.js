@@ -29,6 +29,11 @@ function responder(routes) {
   return { fetch, calls };
 }
 
+/** A body the engine refused with, so the test writes the JSON and not an escaped string. */
+function refused(body, status = 400) {
+  return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+}
+
 test('stats keeps the first device, because that is the card a render schedules on', async () => {
   const { fetch } = responder({ '/system_stats': OK_STATS });
   const stats = await createComfy({ fetch }).stats();
@@ -63,6 +68,119 @@ test('a graph the engine rejects carries its status and the tail of its body', a
     return true;
   });
 });
+
+// A 400 is a validation report, not a failed render: the fix is in the graph, and the sentence
+// has to name the node it blames, or the operator is back to reading JSON by eye.
+test('a refused graph names the class and the node id the engine blamed', async () => {
+  const { fetch } = responder({
+    '/prompt': refused({
+      error: {
+        type: 'prompt_outputs_failed_validation',
+        message: 'Prompt outputs failed validation',
+        details: '',
+        extra_info: {},
+      },
+      node_errors: {
+        6: {
+          errors: [
+            {
+              type: 'required_input_missing',
+              message: 'Required input is missing',
+              details: 'guidance',
+              extra_info: { input_name: 'guidance' },
+            },
+          ],
+          dependent_outputs: ['9'],
+          class_type: 'FluxGuidance',
+        },
+      },
+    }),
+  });
+  await assert.rejects(() => createComfy({ fetch }).submit({}), (error) => {
+    assert.equal(error.code, 'status');
+    assert.equal(error.status, 400);
+    assert.match(error.message, /FluxGuidance \(node 6\) - Required input is missing: guidance/);
+    assert.deepEqual(error.reason, {
+      type: 'prompt_outputs_failed_validation',
+      message: 'Prompt outputs failed validation',
+      details: '',
+    });
+    assert.deepEqual(error.nodeErrors, [
+      {
+        nodeId: '6',
+        nodeType: 'FluxGuidance',
+        errors: [{ type: 'required_input_missing', message: 'Required input is missing', details: 'guidance' }],
+      },
+    ]);
+    return true;
+  });
+});
+
+test('every node the engine refused is kept, not just the one in the sentence', async () => {
+  const { fetch } = responder({
+    '/prompt': refused({
+      error: { type: 'prompt_outputs_failed_validation', message: 'Prompt outputs failed validation' },
+      node_errors: {
+        3: {
+          errors: [
+            { type: 'value_not_in_list', message: 'Value not in list', details: 'ckpt_name: flux.sft not in []' },
+            { type: 'required_input_missing', message: 'Required input is missing', details: 'model' },
+          ],
+          class_type: 'CheckpointLoaderSimple',
+        },
+        7: { errors: [{ type: 'invalid_prompt', message: 'FluxGuidance is not registered' }] },
+      },
+    }),
+  });
+  await assert.rejects(() => createComfy({ fetch }).submit({}), (error) => {
+    assert.equal(error.nodeErrors.length, 2);
+    assert.equal(error.nodeErrors[0].errors.length, 2);
+    assert.equal(error.nodeErrors[1].nodeId, '7');
+    assert.equal(error.nodeErrors[1].nodeType, '');
+    assert.match(error.message, /CheckpointLoaderSimple \(node 3\) - Value not in list: ckpt_name/);
+    assert.match(error.message, /, and 1 more node$/);
+    return true;
+  });
+});
+
+test('a refusal that blames no node still says what the engine said', async () => {
+  const { fetch } = responder({
+    '/prompt': refused({
+      error: {
+        type: 'prompt_outputs_failed_validation',
+        message: 'Prompt outputs failed validation',
+        details: 'no output nodes',
+      },
+      node_errors: {},
+    }),
+  });
+  await assert.rejects(() => createComfy({ fetch }).submit({}), (error) => {
+    assert.deepEqual(error.nodeErrors, []);
+    assert.match(error.message, /engine answered 400 at \/prompt: Prompt outputs failed validation: no output nodes$/);
+    return true;
+  });
+});
+
+test('an error that is a bare string is the sentence, because it is all the engine said', async () => {
+  const { fetch } = responder({ '/prompt': refused({ error: 'bad node' }) });
+  await assert.rejects(() => createComfy({ fetch }).submit({}), (error) => {
+    assert.match(error.message, /engine answered 400 at \/prompt: bad node$/);
+    assert.deepEqual(error.reason, { type: '', message: 'bad node', details: '' });
+    return true;
+  });
+});
+
+test('a 400 that is not that shape keeps the body tail and invents no cause', async () => {
+  const { fetch } = responder({ '/prompt': refused('<html>502 Bad Gateway</html>') });
+  await assert.rejects(() => createComfy({ fetch }).submit({}), (error) => {
+    assert.equal(error.message, 'engine answered 400 at /prompt');
+    assert.match(error.body, /502/);
+    assert.equal(error.reason, null);
+    assert.deepEqual(error.nodeErrors, []);
+    return true;
+  });
+});
+
 
 test('a 200 with no prompt_id is not a queued job', async () => {
   const { fetch } = responder({ '/prompt': { number: 1 } });

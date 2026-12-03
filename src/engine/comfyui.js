@@ -14,14 +14,21 @@ import { EnvironmentError } from '../errors.js';
  * A failure with enough shape for a caller to decide: `code` is the reason, not a message. It is
  * an environment error, so an engine that is down reaches the shell as exit 2 without `main`
  * having to know the engine's name.
+ *
+ * A refused graph carries the engine's own account of it beside the sentence: `reason` is the
+ * top-level `error` (`type`, `message`, `details`) and `nodeErrors` is one entry per node that
+ * failed validation, in the order the engine listed them. Both are empty when the body was not
+ * that shape, which is what makes `body` the answer in that case rather than a guess.
  */
 export class EngineError extends EnvironmentError {
-  constructor(message, { code = 'error', status = 0, body = '' } = {}) {
+  constructor(message, { code = 'error', status = 0, body = '', reason = null, nodeErrors = [] } = {}) {
     super(message);
     this.name = 'EngineError';
     this.code = code;
     this.status = status;
     this.body = body;
+    this.reason = reason;
+    this.nodeErrors = nodeErrors;
   }
 }
 
@@ -96,6 +103,81 @@ export function normalizeHistory(entry) {
   return { state: 'pending', outputs, error: null, raw: entry };
 }
 
+function isObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * The top-level `error` of a refused prompt. A bare string is the sentence and nothing more, which
+ * is what some other service in front of ComfyUI answers; an object without a `type` or a
+ * `message` is not a reason at all, so the caller falls back to the body tail.
+ */
+function reasonOf(raw) {
+  if (typeof raw === 'string') return raw === '' ? null : { type: '', message: raw, details: '' };
+  if (!isObject(raw)) return null;
+  const type = String(raw.type ?? '');
+  const message = String(raw.message ?? '');
+  if (type === '' && message === '') return null;
+  return { type, message, details: String(raw.details ?? '') };
+}
+
+/**
+ * `node_errors` into one entry per node, in the order the engine wrote them, because that order is
+ * the order the operator should fix them in. `node_errors` can be an empty map for a failure that
+ * belongs to the wrapper rather than to a node, so empty is a real answer and not a parse failure.
+ */
+function nodeErrorsOf(raw) {
+  if (!isObject(raw)) return [];
+  return Object.entries(raw).map(([nodeId, entry]) => ({
+    nodeId: String(nodeId),
+    nodeType: String(entry?.class_type ?? ''),
+    errors: (Array.isArray(entry?.errors) ? entry.errors : []).filter(isObject).map((error) => ({
+      type: String(error.type ?? ''),
+      message: String(error.message ?? ''),
+      details: String(error.details ?? ''),
+    })),
+  }));
+}
+
+/**
+ * A 400 from `/prompt` says which node it refused and why, in `error` and `node_errors`. That is
+ * the one sentence the operator needs, and the status alone never carried it. A body that is not
+ * this shape - a proxy's HTML page, an empty body - answers `null`, so the caller keeps the tail
+ * rather than inventing a cause.
+ */
+function refusalOf(text) {
+  let answer;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isObject(answer)) return null;
+  const reason = reasonOf(answer.error);
+  const nodeErrors = nodeErrorsOf(answer.node_errors);
+  if (reason === null && nodeErrors.length === 0) return null;
+  return { reason, nodeErrors };
+}
+
+/**
+ * One line: the class and node id of the first refusal, with the count of the ones behind it. The
+ * top-level reason is the wrapper's sentence ("Prompt outputs failed validation") and says nothing
+ * an operator can act on, so it is only used when the engine named no node.
+ */
+function refusalSentence({ reason, nodeErrors }) {
+  const [first, ...others] = nodeErrors;
+  if (first === undefined) {
+    const said = reason.message === '' ? reason.type : reason.message;
+    return reason.details === '' || reason.details === said ? said : `${said}: ${reason.details}`;
+  }
+  const where = first.nodeType === '' ? `node ${first.nodeId}` : `${first.nodeType} (node ${first.nodeId})`;
+  const cause = first.errors[0];
+  const said = cause === undefined || (cause.message === '' && cause.type === '') ? 'failed validation' : cause.message || cause.type;
+  const detail = cause === undefined || cause.details === '' || cause.details === said ? '' : `: ${cause.details}`;
+  const more = others.length === 0 ? '' : `, and ${others.length} more node${others.length === 1 ? '' : 's'}`;
+  return `${where} - ${said}${detail}${more}`;
+}
+
 export function createComfy({
   baseUrl = 'http://127.0.0.1:8188',
   fetch = globalThis.fetch,
@@ -122,10 +204,14 @@ export function createComfy({
     }
     const text = await response.text();
     if (!response.ok) {
-      throw new EngineError(`engine answered ${response.status} at ${pathname}`, {
+      const refusal = refusalOf(text);
+      const why = refusal === null ? '' : `: ${refusalSentence(refusal)}`;
+      throw new EngineError(`engine answered ${response.status} at ${pathname}${why}`, {
         code: 'status',
         status: response.status,
         body: text.slice(0, 200),
+        reason: refusal?.reason ?? null,
+        nodeErrors: refusal?.nodeErrors ?? [],
       });
     }
     if (text === '') return null;
