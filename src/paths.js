@@ -14,6 +14,9 @@ export const EVENTS_FILE = 'events.jsonl';
 export const RUN_LOG = 'run.log';
 export const RUN_JSON = 'run.json';
 
+/** The fold of the log as a spreadsheet: derived, rewritten whole, and beside the log it was read from. */
+export const RUN_CSV = 'run.csv';
+
 /**
  * The sentinel a render reads between images (D3). It is a file and not a command because a sibling
  * `calotype pause` cannot reach a running render on Windows; a file in the run's own directory can.
@@ -43,6 +46,10 @@ export function runLogPath(root, stamp) {
 
 export function runJsonPath(root, stamp) {
   return path.join(runDir(root, stamp), RUN_JSON);
+}
+
+export function runCsvPath(root, stamp) {
+  return path.join(runDir(root, stamp), RUN_CSV);
 }
 
 /** Where a stop from outside the process is written: inside the run it stops, and nowhere else. */

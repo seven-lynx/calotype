@@ -17,6 +17,7 @@ import { eject } from './control.js';
 import { doctor } from './doctor.js';
 import { createComfy } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
+import { runCsv } from './evidence.js';
 import { init } from './init.js';
 import { plan } from './plan.js';
 import { run, resume } from './run.js';
@@ -200,6 +201,19 @@ export async function main(
         root,
         run: typeof opts.run === 'string' ? opts.run : '',
         json: opts.json === true,
+      });
+      printLines(streams.out, result.lines);
+      return result.code;
+    }
+
+    if (verb === 'run.csv') {
+      // The fold as a spreadsheet: one file read and one written, so no config, no engine and no clock.
+      // The run is chosen the way `status` chooses it, and the page for this verb is 09's recipe and
+      // 10-evidence/04's step - a verb that works is documented where it is met, which is what that
+      // step holds.
+      const result = runCsv({
+        root,
+        run: typeof opts.run === 'string' ? opts.run : '',
       });
       printLines(streams.out, result.lines);
       return result.code;

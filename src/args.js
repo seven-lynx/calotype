@@ -67,6 +67,9 @@ export const VERB_FLAGS = {
   // A document and a table are two renderings of one report, so `--json` is a boolean beside them
   // and not a third verb; `--run` names one run out of the ones in `runs/`.
   status: { booleans: ['json'], values: ['run'] },
+  // `run.csv` writes the fold beside the log it read, so the one flag it reads is which run - the same
+  // one `status` takes, and for the same reason: a run is named by its whole stamp and never by a path.
+  'run.csv': { booleans: [], values: ['run'] },
   // `run` renders the edition `plan` priced: `--template` and `--vars` choose it the same way, and
   // `--limit` renders a prefix, which is how a first edition is tried before the whole grid is spent.
   // `--max-minutes` stops at the first image boundary past a budget, so a run longer than the evening
