@@ -7,17 +7,27 @@
 // test that passes about a tool nobody ships.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
 import { VERB_FLAGS } from '../src/args.js';
 
 const DOCS = new URL('../docs/', import.meta.url);
+const ROOT = new URL('../', import.meta.url);
 
-/** A page, or '' when it is not there: a missing page is a red test, not a crash. */
+/** A page under `docs/`, or '' when it is not there: a missing page is a red test, not a crash. */
 function page(name) {
   try {
     return readFileSync(new URL(name, DOCS), 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+/** A file at the repository root - the README is checked the same way the pages are. */
+function file(name) {
+  try {
+    return readFileSync(new URL(name, ROOT), 'utf8');
   } catch {
     return '';
   }
@@ -112,6 +122,41 @@ test('docs/troubleshooting.md keeps the four exit codes apart', () => {
   for (const heading of headings) {
     assert.match(heading, /^## exit [1-4] /, `\`${heading}\` names an exit code no verb returns`);
   }
+});
+
+
+// The README is the public claim: a verb it calls unwritten is a verb a reader will not look for, and
+// a page it does not link is a page nobody opens. `docs/plan.md` is the exception in both directions -
+// it is excluded from git, so a link to it would be dead in every clone.
+const STATUS = '## Status';
+
+test('the README Status has a row per verb, and calls none of them unwritten', () => {
+  const status = section(file('README.md'), STATUS);
+  assert.notEqual(status.trim(), '', 'README.md has no `## Status` section');
+  for (const verb of VERBS) {
+    assert.match(
+      status,
+      new RegExp(`^\\|\\s*\`${verb}\``, 'm'),
+      `the README Status has no row for \`${verb}\`, so a reader has to guess whether it works`,
+    );
+  }
+  assert.doesNotMatch(
+    status,
+    /not written|unwritten|coming soon/i,
+    'the README Status still calls something unwritten, and every verb it lists works',
+  );
+});
+
+test('the README docs table links every page in docs/', () => {
+  const readme = file('README.md');
+  const pages = readdirSync(DOCS)
+    .filter((name) => name.endsWith('.md') && name !== 'plan.md')
+    .sort();
+  assert.ok(pages.includes('cli.md'), 'docs/cli.md is missing, and the README table is checked against it');
+  for (const name of pages) {
+    assert.ok(readme.includes(`(docs/${name})`), `the README docs table has no row for docs/${name}`);
+  }
+  assert.ok(!readme.includes('(docs/plan.md)'), 'the README links docs/plan.md, which is excluded from git');
 });
 
 });

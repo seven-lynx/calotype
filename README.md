@@ -66,19 +66,31 @@ runs/<stamp>/          events.jsonl, run.log, images/ - never committed
 
 | File | For |
 |---|---|
-| [docs/research.md](docs/research.md) | the evidence the design rests on: the Ollama timeline, the model and licence matrix with sizes and VRAM, the ComfyUI routes, this machine, dated 2026-12-02 |
+| [docs/cli.md](docs/cli.md) | every verb: what it prints, what it writes, what it exits with, and the five exit codes |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | the sentence you were shown, the exit code that sent you there, and the fix |
 | [docs/prompts.md](docs/prompts.md) | how to write the sentence: order, length, positive framing, text to render, and the sources it rests on |
 | [docs/install.md](docs/install.md) | ComfyUI, the weights, Ollama as a sidecar, and what eject looks like when it actually reclaims memory |
+| [docs/research.md](docs/research.md) | the evidence the design rests on: the Ollama timeline, the model and licence matrix with sizes and VRAM, the ComfyUI routes, this machine, dated 2026-12-02 |
 
 ## Status
 
-S0 and S1 are built: the scaffold, the ComfyUI client, and `doctor`. `run`, `resume`, `pause`,
-`eject` and the estimated time remaining are not written yet, and a verb appears in
-`calotype help` only once it works.
+Every verb `calotype help` lists works, and a verb appears there only once it does:
 
-What comes next is kept in a local plan record beside the working tree, and it is deliberately
-not part of this repository: stages, acceptance criteria and the defects in the code that exists
-are working notes, and a public tree carries claims rather than drafts.
+| Verb | Does |
+|---|---|
+| `init` | writes the config, one profile, one template, one grid and the graph the profile names |
+| `doctor` | says what is missing before a run, offline; `--live` probes the engine and Ollama too |
+| `plan` | prices an edition from the template, the grid and the profile, opening no socket |
+| `run` | renders the edition one image at a time, appending to the log as it goes |
+| `resume` | finishes the steps a run's log does not call done, at the seeds it recorded |
+| `status` | prints the fold of a run's log, with `--json` for a script |
+| `eject` | unloads the models and prints the GiB the engine reports as freed |
+| `help` | the whole surface on one screen |
+
+S6 (`run.csv`, `export`, `verify`), S7 (`ollama`, `expand`, `critic`) and the npm release are not
+built and are not promised. What comes next is kept in a local plan record beside the working tree,
+deliberately not part of this repository: stages, acceptance criteria and the defects in the code
+that exists are working notes, and a public tree carries claims rather than drafts.
 
 ## Licence
 
