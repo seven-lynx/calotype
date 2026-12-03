@@ -11,6 +11,7 @@ import path from 'node:path';
 
 import { realClock } from './clock.js';
 import { readConfig } from './config.js';
+import { createOllama } from './ollama.js';
 import { licenseOf, loadProfile } from './profiles.js';
 
 const LABEL_WIDTH = 9;
@@ -47,15 +48,6 @@ function checkUrl(value) {
 function format(checks) {
   const width = Math.max(LABEL_WIDTH, ...checks.map((check) => check.label.length + 1));
   return checks.map((check) => `${check.level.padEnd(5)}${check.label.padEnd(width)}${check.message}`);
-}
-
-async function ollamaVersion(fetch, url, timeoutMs = 1500) {
-  const response = await fetch(`${String(url).replace(/\/+$/, '')}/api/version`, {
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!response.ok) throw new Error(`answered ${response.status}`);
-  const answer = await response.json();
-  return String(answer?.version ?? 'unknown version');
 }
 
 /**
@@ -144,8 +136,13 @@ export async function doctor(options = {}) {
   if (!live) add('skip', 'ollama', 'not probed (pass --live)');
   else if (ollamaUrl === '') add('skip', 'ollama', 'no ollama.url in calotype.json');
   else {
+    // The probe keeps a 1.5 s deadline of its own: the client's default is a generation's, and a
+    // check that waits two minutes on an absent sidecar is a check nobody runs. Every failure - a
+    // 500 as much as a closed port - is a warning here, because the sidecar is optional and only a
+    // verb the operator asked for treats it as required (invariant 6).
+    const ollama = createOllama({ baseUrl: ollamaUrl, fetch, timeoutMs: 1500 });
     try {
-      add('ok', 'ollama', `${await ollamaVersion(fetch, ollamaUrl)} at ${ollamaUrl}`);
+      add('ok', 'ollama', `${await ollama.version()} at ${ollamaUrl}`);
     } catch {
       add('warn', 'ollama', `not reachable at ${ollamaUrl} - optional, used for prompt expansion and review`);
     }

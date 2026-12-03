@@ -107,6 +107,14 @@ test('Ollama present is reported with its version', async (t) => {
   assert.match(text(result), /^ok\s+ollama\s+0\.40\.13 at http:\/\/127\.0\.0\.1:11434$/m);
 });
 
+test('Ollama answering 500 is still a warning here: the verb that needs it is the one that exits 2', async (t) => {
+  const root = project(t);
+  const fetch = async () => new Response(JSON.stringify({ message: 'model not found' }), { status: 500 });
+  const result = await doctor({ root, engine: fakeEngine(), live: true, fetch });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^warn\s+ollama\s+not reachable at http:\/\/127\.0\.0\.1:11434/m);
+});
+
 test('a LAN url warns, because the render then leaves the machine', async (t) => {
   const root = project(t, {
     'calotype.json': `${JSON.stringify({ ...CONFIG, engine: { url: 'http://192.168.1.9:8188', home: '' } }, null, 2)}\n`,
