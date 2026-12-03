@@ -61,7 +61,11 @@ test('plan prices what init writes, at the seed and the file a run would use', a
 
   const { streams, out } = capture();
   assert.equal(await main(['plan'], streams, root, { engine: fakeEngine(), fetch: noFetch }), 0);
+  // The template `init` writes ends on `no text overlays`, so the lint opens the report with the one
+  // thing a person can fix in an edit: a negation on line 6, which is the body and not the fence.
   assert.deepEqual(out, [
+    'warn  templates/smoke.md:6: "no text overlays" names what is not there, and FLUX.2 has no negative prompt - say what fills the frame instead',
+    '',
     'plan    templates/smoke.md x vars/example.csv at klein-4b-fp8 - 1024x1024, 4 steps, 2 rows',
     '',
     'step  seed              file',
@@ -72,6 +76,23 @@ test('plan prices what init writes, at the seed and the file a run would use', a
     'minutes unknown - the profile does not say expect.secPerImage',
     'disk    8.0 MiB - 2 images at 4 bytes per pixel of 1024x1024: the raw size, not a measurement',
   ]);
+});
+
+test('a template with nothing to warn about opens on its header', async (t) => {
+  const clean =
+    '---\nprofile: klein-4b-fp8\n---\n' +
+    'a brushed steel kettle on a slate counter, overcast window light, 50mm, shallow focus\n';
+  const root = project(t, { 'templates/smoke.md': clean, 'vars/example.csv': TWO_ROWS });
+  const { streams, out, err } = capture();
+  assert.equal(await main(['plan'], streams, root), 0);
+  // No `warn` line, and no `ok` line either: the absence of a finding is not a finding, and a plan
+  // that printed `ok` would be the empty pass this project keeps refusing to print.
+  assert.deepEqual(
+    out.filter((line) => line.startsWith('warn')),
+    [],
+  );
+  assert.equal(out[0].startsWith('plan    templates/smoke.md'), true);
+  assert.deepEqual(err, []);
 });
 
 test('plan twice on one project prints the same bytes', async (t) => {

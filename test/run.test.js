@@ -167,6 +167,12 @@ test('the init edition renders two images and two sidecars, and the manifest cou
   // The report is `status`'s, printed by the verb that made the log.
   assert.match(out.join('\n'), /^status\s+done$/m);
   assert.match(out.join('\n'), /2 planned, 2 done, 0 failed, 0 skipped, 0 remaining/);
+  // The template's own finding is on the run's report too, in the words `plan` uses for it: one
+  // implementation of the line, so whoever read the plan reads nothing new here.
+  assert.match(
+    out.join('\n'),
+    /^warn {2}templates\/smoke\.md:6: "no text overlays" names what is not there/m,
+  );
 });
 
 test('the sidecar beside an image is the record of that image, and its sha256 is the bytes on disk', async (t) => {

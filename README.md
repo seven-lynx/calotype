@@ -67,6 +67,7 @@ runs/<stamp>/          events.jsonl, run.log, images/ - never committed
 | File | For |
 |---|---|
 | [docs/research.md](docs/research.md) | the evidence the design rests on: the Ollama timeline, the model and licence matrix with sizes and VRAM, the ComfyUI routes, this machine, dated 2026-12-02 |
+| [docs/prompts.md](docs/prompts.md) | how to write the sentence: order, length, positive framing, text to render, and the sources it rests on |
 | [docs/install.md](docs/install.md) | ComfyUI, the weights, Ollama as a sidecar, and what eject looks like when it actually reclaims memory |
 
 ## Status

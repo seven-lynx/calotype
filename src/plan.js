@@ -19,6 +19,7 @@ import { PlanError } from './errors.js';
 import { imageName } from './naming.js';
 import { TEMPLATES_DIR, VARS_DIR, templatesDir, varsDir } from './paths.js';
 import { loadProfile } from './profiles.js';
+import { lintPrompt, warningLines } from './prompt.js';
 import { seed } from './seed.js';
 import { fillTemplate, parseTemplate } from './template.js';
 import { parseVars } from './vars.js';
@@ -137,6 +138,21 @@ function each(items) {
 }
 
 /**
+ * The words the edition's prompts run to: the narrowest row and the widest. A template is one body
+ * filled by every row of the grid, so the range is what the template *renders*, and reporting it once
+ * is what stops a nine-row grid from printing the same warning nine times. `fillTemplate` does the
+ * filling for the same reason a run does - a second substitution here would be a second reader of
+ * `{{var}}`.
+ */
+function wordRangeOf(parsed, grid, where) {
+  const counts = grid.rows.map((row) => {
+    const prompt = fillTemplate(parsed, row.values, `${where}:${row.line} (${row.name})`);
+    return prompt.split(/\s+/).filter((word) => word !== '').length;
+  });
+  return { min: Math.min(...counts), max: Math.max(...counts) };
+}
+
+/**
  * Minutes from the profile's own `expect.secPerImage`. A profile that does not say gets `unknown`
  * and the reason, never a zero: a total that read `0.0 minutes` would be a plan that decided nothing
  * and printed it as a fact.
@@ -198,6 +214,15 @@ export function plan(options = {}) {
   checkColumns(parsed, grid, source.where, gridFile.where);
   const count = countOf(parsed, source.where);
 
+  // What the sentence says, read before it is priced. Warnings and not refusals: the rules are
+  // BFL's guidance about pictures, and `plan` is a price rather than a review (docs/prompts.md).
+  const words = wordRangeOf(parsed, grid, gridFile.where);
+  const warnings = lintPrompt(parsed.body, {
+    where: source.where,
+    bodyLine: parsed.bodyLine,
+    words,
+  });
+
   const steps = [];
   for (const row of grid.rows) {
     const prompt = fillTemplate(parsed, row.values, `${gridFile.where}:${row.line} (${row.name})`);
@@ -231,6 +256,11 @@ export function plan(options = {}) {
   const rows = grid.rows.length === 1 ? 'row' : 'rows';
 
   const lines = [];
+  // Warnings first, then a blank line, then the report - the order `run` prints them in, so a person
+  // reads the two verbs the same way. A plan with nothing to warn about opens on its header, which is
+  // not a pass: it is the absence of a finding, and `warnings` in the return says so structurally.
+  lines.push(...warningLines(warnings));
+  if (warnings.length > 0) lines.push('');
   lines.push(
     `${'plan'.padEnd(LABEL_WIDTH)}${source.where} x ${gridFile.where} at ${loaded.name} - ` +
       `${loaded.width}x${loaded.height}, ${loaded.steps} steps, ${grid.rows.length} ${rows}`,
@@ -250,6 +280,7 @@ export function plan(options = {}) {
     code: 0,
     lines,
     steps,
+    warnings,
     images: steps.length,
     bytes: disk.bytes,
     minutes: minutes.minutes,

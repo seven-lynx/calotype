@@ -42,8 +42,10 @@ function parseFrontmatter(lines, file) {
 }
 
 /**
- * `{ meta, body, placeholders }`. Placeholders are the body's `{{var}}` names in the order they
- * first appear, uniquely: the same column twice is one column, not two.
+ * `{ meta, body, bodyLine, placeholders }`. Placeholders are the body's `{{var}}` names in the order
+ * they first appear, uniquely: the same column twice is one column, not two. `bodyLine` is the file
+ * line the body starts on, 1-based and counted past the blank lines `trim()` drops: a finding that
+ * says `templates/x.md:6` is a place a person can go, and `:1` is the frontmatter fence.
  */
 export function parseTemplate(text, { file = 'template' } = {}) {
   const lines = String(text ?? '').split(/\r?\n/);
@@ -54,10 +56,12 @@ export function parseTemplate(text, { file = 'template' } = {}) {
   if (close === -1) throw new PlanError(`${file}: no closing ${FENCE} for the frontmatter`);
 
   const meta = parseFrontmatter(lines.slice(1, close), file);
-  const body = lines
-    .slice(close + 1)
-    .join('\n')
-    .trim();
+  const raw = lines.slice(close + 1);
+  // The body's own `trim()` eats the blank lines between the fence and the first sentence, so the
+  // line it starts on is the first line that survives rather than the one after the fence.
+  const first = raw.findIndex((line) => line.trim() !== '');
+  const bodyLine = first === -1 ? close + 2 : close + 2 + first;
+  const body = raw.join('\n').trim();
 
   const placeholders = [];
   for (const [, name] of body.matchAll(PLACEHOLDER)) {
@@ -70,7 +74,7 @@ export function parseTemplate(text, { file = 'template' } = {}) {
     throw new PlanError(`${file}: an unclosed {{ in the body - every placeholder ends with }}`);
   }
 
-  return { meta, body, placeholders };
+  return { meta, body, bodyLine, placeholders };
 }
 
 /**

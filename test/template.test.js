@@ -26,6 +26,15 @@ test('a template is its decisions and its sentence', () => {
   assert.equal(parsed.body, '{{product}} on {{surface}}, soft window light, 35mm film, no text overlays');
 });
 
+test('the body knows the file line it starts on, so a finding can name it', () => {
+  assert.equal(parseTemplate(TEMPLATE).bodyLine, 6);
+  // A blank line between the fence and the sentence belongs to the body, and the line count follows
+  // the sentence rather than the fence: `trim()` drops the blanks, so the number has to survive them.
+  const spaced = parseTemplate('---\nprofile: klein-4b-fp8\n---\n\n\n\na cup on a desk\n');
+  assert.equal(spaced.bodyLine, 7);
+  assert.equal(spaced.body, 'a cup on a desk');
+});
+
 test('the placeholders are the body\'s columns, once each and in order', () => {
   const parsed = parseTemplate(TEMPLATE.replace('on {{surface}}', 'on {{surface}} for {{product}}'));
   assert.deepEqual(parsed.placeholders, ['product', 'surface']);

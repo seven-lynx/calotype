@@ -39,6 +39,7 @@ import { localIso, openJournal, readEvents } from './journal.js';
 import { EVENTS_FILE, GRAPHS_DIR, PAUSE_FILE, PROFILES_DIR, RUNS_DIR, RUN_JSON, eventsPath, pausePath, runDir, runJsonPath, runStamp, runsDir } from './paths.js';
 import { plan } from './plan.js';
 import { renderSubset } from './profiles.js';
+import { warningLines } from './prompt.js';
 import { fetchView, sha256, writeShot } from './shots.js';
 import { emptyState, fold } from './state.js';
 import { chooseStamp, status } from './status.js';
@@ -412,6 +413,9 @@ export async function run(options = {}) {
   };
 
   const lines = [];
+  // The template's findings first, then the graph's: both are warnings about files this run is about
+  // to read, and `plan` prints the same lines, so whoever read the plan reads nothing new here.
+  lines.push(...warningLines(edition.warnings));
   lines.push(...inertWarnings(loaded, profile, graphWhere));
 
   const total = edition.steps.length;
