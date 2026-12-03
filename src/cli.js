@@ -18,6 +18,7 @@ import { createComfy } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
 import { init } from './init.js';
 import { plan } from './plan.js';
+import { run } from './run.js';
 import { status } from './status.js';
 
 // The grammar moved to `src/args.js` and stays reachable from here: the suite drives `parseArgs`
@@ -38,6 +39,9 @@ usage
         [--profile NAME]
   calotype plan [--template NAME]     what the edition would be: images, seeds and minutes
         [--vars NAME]                 (default: the only template and grid in the project)
+  calotype run [--template NAME]      the edition, one image at a time, as the log records it
+        [--vars NAME]                 (the same template and grid plan prices)
+        [--limit N]                   a prefix of the edition - one row before the whole grid
   calotype status [--run STAMP]       the fold of a run's log: what is done and what is left
         [--json]                      (default: the newest run in runs/)
   calotype help                       this text
@@ -128,6 +132,28 @@ export async function main(
         config,
         template: typeof opts.template === 'string' ? opts.template : '',
         vars: typeof opts.vars === 'string' ? opts.vars : '',
+      });
+      printLines(streams.out, result.lines);
+      return result.code;
+    }
+
+    if (verb === 'run') {
+      // The one verb that spends the card. Both requests it makes - `/prompt` and `/view` - go
+      // through the same injected `fetch`, so the suite renders a whole edition with no ComfyUI
+      // running, and a run that is asked for on a machine with no engine stops at exit 2 before a
+      // directory is created.
+      const config = readConfig(root);
+      const fetch = deps.fetch ?? globalThis.fetch;
+      const engine = deps.engine ?? createComfy({ baseUrl: config.engine.url, clock, fetch });
+      const result = await run({
+        root,
+        config,
+        engine,
+        fetch,
+        clock,
+        template: typeof opts.template === 'string' ? opts.template : '',
+        vars: typeof opts.vars === 'string' ? opts.vars : '',
+        limit: typeof opts.limit === 'string' ? opts.limit : '',
       });
       printLines(streams.out, result.lines);
       return result.code;

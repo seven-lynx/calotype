@@ -67,6 +67,10 @@ export const VERB_FLAGS = {
   // A document and a table are two renderings of one report, so `--json` is a boolean beside them
   // and not a third verb; `--run` names one run out of the ones in `runs/`.
   status: { booleans: ['json'], values: ['run'] },
+  // `run` renders the edition `plan` priced: `--template` and `--vars` choose it the same way, and
+  // `--limit` renders a prefix, which is how a first edition is tried before the whole grid is spent.
+  run: { booleans: [], values: ['template', 'vars', 'limit'] },
+
   help: { booleans: [], values: [] },
 };
 

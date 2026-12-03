@@ -207,7 +207,21 @@ export function plan(options = {}) {
       const step = steps.length + 1;
       const value = seed({ template: parsed, row, profile: loaded, index });
       const name = imageName({ step, row, seed: value });
-      steps.push({ step, row: row.line, index, seed: value, name, file: `${name}.png`, prompt });
+      // `rowName` and `vars` are carried for the verb that renders next: the sidecar has to name the
+      // row and repeat the values it was filled with, and a run that re-parsed the grid to find them
+      // would be a second reader of the same CSV.
+      steps.push({
+        step,
+        row: row.line,
+        rowName: row.name,
+        vars: row.values,
+        index,
+        seed: value,
+        name,
+        file: `${name}.png`,
+        prompt,
+      });
+
     }
   }
 
