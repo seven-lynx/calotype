@@ -8,9 +8,14 @@
 // same injected seam.
 
 import { realClock } from '../clock.js';
+import { EnvironmentError } from '../errors.js';
 
-/** A failure with enough shape for a caller to decide: `code` is the reason, not a message. */
-export class EngineError extends Error {
+/**
+ * A failure with enough shape for a caller to decide: `code` is the reason, not a message. It is
+ * an environment error, so an engine that is down reaches the shell as exit 2 without `main`
+ * having to know the engine's name.
+ */
+export class EngineError extends EnvironmentError {
   constructor(message, { code = 'error', status = 0, body = '' } = {}) {
     super(message);
     this.name = 'EngineError';

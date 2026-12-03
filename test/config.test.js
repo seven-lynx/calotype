@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { DEFAULTS, readConfig, writeConfig } from '../src/config.js';
+import { PlanError } from '../src/errors.js';
 import { CONFIG, makeRoot, read, remove, write } from './tree.js';
 
 test('a project with no calotype.json still works, from the defaults', (t) => {
@@ -36,7 +37,7 @@ test('a file that is not JSON names the file it could not read', (t) => {
   const root = makeRoot();
   t.after(() => remove(root));
   write(root, { 'calotype.json': '{ engine: nope }' });
-  assert.throws(() => readConfig(root), (error) => error instanceof TypeError && /calotype\.json is not JSON/.test(error.message));
+  assert.throws(() => readConfig(root), (error) => error instanceof PlanError && /calotype\.json is not JSON/.test(error.message));
 });
 
 test('a file that holds an array is refused as a plan error, not read as an object', (t) => {

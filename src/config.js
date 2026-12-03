@@ -5,6 +5,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
+import { PlanError } from './errors.js';
 import { CONFIG_FILE, configPath } from './paths.js';
 
 export const DEFAULTS = {
@@ -38,9 +39,9 @@ export function readConfig(root = process.cwd()) {
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    throw new TypeError(`${CONFIG_FILE} is not JSON: ${error.message}`);
+    throw new PlanError(`${CONFIG_FILE} is not JSON: ${error.message}`);
   }
-  if (!isPlainObject(parsed)) throw new TypeError(`${CONFIG_FILE} must hold a JSON object`);
+  if (!isPlainObject(parsed)) throw new PlanError(`${CONFIG_FILE} must hold a JSON object`);
   return { ...mergeConfig(DEFAULTS, parsed), file, found: true };
 }
 
