@@ -1,0 +1,26 @@
+{
+  "name": "calotype",
+  "version": "0.1.0",
+  "description": "Batch render local image models from prompt templates.",
+  "type": "module",
+  "bin": {
+    "calotype": "src/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "fast-check": "^4.11.0"
+  },
+  "keywords": [
+    "image-generation",
+    "comfyui",
+    "batch",
+    "cli",
+    "prompt-templates"
+  ],
+  "license": "MIT"
+}

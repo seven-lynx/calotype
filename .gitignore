@@ -1,0 +1,15 @@
+node_modules/
+npm-debug.log*
+
+# A run is an artifact, not source: events, images and sidecars stay on the machine that
+# made them. Keep one deliberately with `git add -f runs/<stamp>` when a run is evidence.
+runs/
+
+# Weights never travel in git. A 4 GB checkpoint that a resume is possible from is a
+# dependency, and dependencies are installed.
+models/
+*.safetensors
+*.gguf
+*.ckpt
+
+*.tmp

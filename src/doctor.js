@@ -1,0 +1,145 @@
+// `doctor` answers one question before an image exists: could a run work on this machine, and
+// if not, what is missing. It reads; it never writes and never repairs.
+//
+// It also never guesses. Without `--live` it does not open a socket, and says so on the lines
+// it skipped, because a check that decided nothing is not a pass. A non-commercial profile is
+// a plan error rather than a warning: the image would exist before anyone read the licence.
+
+import { statfsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+
+import { realClock } from './clock.js';
+import { readConfig } from './config.js';
+import { licenseOf, loadProfile } from './profiles.js';
+
+const LABEL_WIDTH = 9;
+const GIB = 1024 ** 3;
+
+function gib(value) {
+  return (value / GIB).toFixed(1);
+}
+
+function format(checks) {
+  const width = Math.max(LABEL_WIDTH, ...checks.map((check) => check.label.length + 1));
+  return checks.map((check) => `${check.level.padEnd(5)}${check.label.padEnd(width)}${check.message}`);
+}
+
+async function ollamaVersion(fetch, url, timeoutMs = 1500) {
+  const response = await fetch(`${String(url).replace(/\/+$/, '')}/api/version`, {
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!response.ok) throw new Error(`answered ${response.status}`);
+  const answer = await response.json();
+  return String(answer?.version ?? 'unknown version');
+}
+
+/**
+ * Exit codes: 0 nothing missing, 2 the environment is wrong (engine down, card too small,
+ * disk full), 3 the plan is wrong (no profile, unparseable JSON, a licence that forbids the
+ * work). A `warn` never moves the code: it is something to know, not something that stops.
+ */
+export async function doctor(options = {}) {
+  const {
+    root = process.cwd(),
+    config = null,
+    engine = null,
+    clock = realClock(),
+    live = false,
+    profile = '',
+    fetch = globalThis.fetch,
+  } = options;
+
+  const checks = [];
+  const add = (level, label, message, scope = 'environment') => {
+    checks.push({ level, label, message, scope });
+  };
+
+  const settings = config ?? readConfig(root);
+  if (settings.found === false) add('warn', 'project', 'no calotype.json - run `calotype init`');
+  else add('ok', 'project', settings.file);
+
+  const wanted = profile || settings.defaultProfile || '';
+  let loaded = null;
+  try {
+    loaded = loadProfile(root, wanted);
+    add('ok', 'profile', `${loaded.name} - ${loaded.width}x${loaded.height}, ${loaded.steps} steps, ${path.basename(loaded.file)}`);
+  } catch (error) {
+    add('FAIL', 'profile', error.message, 'plan');
+  }
+
+  if (loaded) {
+    const license = licenseOf(loaded);
+    if (!license.ok) add('FAIL', 'license', `${loaded.license} - ${license.note}`, 'plan');
+    else if (license.commercial === 'conditional') add('warn', 'license', `${loaded.license} - ${license.note}`, 'plan');
+    else add('ok', 'license', `${loaded.license} - ${license.note}`);
+  }
+
+  if (loaded) {
+    const files = Array.isArray(loaded.files) ? loaded.files : [];
+    const home = settings.engine?.home ?? '';
+    if (files.length === 0) add('skip', 'weights', 'the profile lists no files to check');
+    else if (home === '') add('skip', 'weights', 'engine.home is empty, so no weight file can be found');
+    else {
+      const missing = files.filter((relative) => !existsSync(path.join(home, ...String(relative).split('/'))));
+      if (missing.length === 0) add('ok', 'weights', `${files.length} files present under ${home}`);
+      else add('FAIL', 'weights', `missing: ${missing.join(', ')}`, 'plan');
+    }
+  }
+
+  if (!live) {
+    add('skip', 'engine', 'not probed (pass --live)');
+  } else if (engine === null) {
+    add('skip', 'engine', 'no engine given to probe');
+  } else {
+    try {
+      const stats = await engine.stats();
+      add('ok', 'engine', `${stats.version || 'version unknown'} at ${engine.baseUrl ?? ''}`);
+      if (stats.vramTotal > 0) {
+        const message = `${gib(stats.vramTotal)} GiB total, ${gib(stats.vramFree)} GiB free`;
+        const wants = Number(loaded?.expect?.vramGb ?? 0);
+        if (wants > 0 && wants > stats.vramTotal / GIB) {
+          add('warn', 'vram', `${message} - ${loaded.name} expects about ${wants} GiB, so part of it will stream from system RAM`);
+        } else {
+          add('ok', 'vram', message);
+        }
+      } else {
+        add('skip', 'vram', 'the engine reported no device memory');
+      }
+    } catch (error) {
+      add('FAIL', 'engine', error.message);
+    }
+  }
+
+  const ollamaUrl = settings.ollama?.url ?? '';
+  if (!live) add('skip', 'ollama', 'not probed (pass --live)');
+  else if (ollamaUrl === '') add('skip', 'ollama', 'no ollama.url in calotype.json');
+  else {
+    try {
+      add('ok', 'ollama', `${await ollamaVersion(fetch, ollamaUrl)} at ${ollamaUrl}`);
+    } catch {
+      add('warn', 'ollama', `not reachable at ${ollamaUrl} - optional, used for prompt expansion and review`);
+    }
+  }
+
+  try {
+    const space = statfsSync(root);
+    const free = space.bavail * space.bsize;
+    if (free / GIB < 5) add('warn', 'disk', `${gib(free)} GiB free under the project, and a large edition fills that`);
+    else add('ok', 'disk', `${gib(free)} GiB free`);
+  } catch (error) {
+    add('skip', 'disk', `cannot read free space: ${error.message}`);
+  }
+
+  const fails = checks.filter((check) => check.level === 'FAIL');
+  const warns = checks.filter((check) => check.level === 'warn');
+  const skips = checks.filter((check) => check.level === 'skip');
+  const code = fails.length === 0 ? 0 : fails.some((check) => check.scope === 'plan') ? 3 : 2;
+  const lines = format(checks);
+  lines.push('');
+  lines.push(
+    `summary  ${checks.length - fails.length - warns.length - skips.length} ok, ${warns.length} warn, ` +
+      `${fails.length} FAIL, ${skips.length} skip`,
+  );
+  return { code, checks, lines, profile: loaded };
+}

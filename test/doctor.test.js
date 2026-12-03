@@ -1,0 +1,122 @@
+// doctor is a report, so the test is a report too: a handful of engines and projects, and the
+// exit code is the assertion that matters. The rule under test is that a check which could not
+// decide is never a pass - an offline run says `skip`, it does not say `ok`.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { doctor } from '../src/doctor.js';
+import { downEngine, fakeEngine } from './fake-engine.js';
+import { PROFILE, PROJECT, makeRoot, remove, write } from './tree.js';
+
+const noFetch = async () => {
+  throw new TypeError('fetch failed');
+};
+
+function project(t, extra = {}) {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  write(root, { ...PROJECT, ...extra });
+  return root;
+}
+
+function text(result) {
+  return result.lines.join('\n');
+}
+
+test('offline, a clean project passes and says which checks it skipped', async (t) => {
+  const root = project(t);
+  const engine = fakeEngine();
+  const result = await doctor({ root, engine, live: false, fetch: noFetch });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^skip\s+engine\s+not probed \(pass --live\)$/m);
+  assert.equal(engine.calls.stats, 0);
+  assert.match(text(result), /summary\s+4 ok, 0 warn, 0 FAIL, 3 skip/);
+});
+
+test('live, a healthy engine reports its version and its memory', async (t) => {
+  const root = project(t);
+  const result = await doctor({ root, engine: fakeEngine(), live: true, fetch: noFetch });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^ok\s+engine\s+0\.3\.60 at http:\/\/127\.0\.0\.1:8188$/m);
+  assert.match(text(result), /^ok\s+vram\s+8\.0 GiB total, 7\.0 GiB free$/m);
+});
+
+test('live, an engine that is not there is an environment error, not a warning', async (t) => {
+  const root = project(t);
+  const result = await doctor({ root, engine: downEngine(), live: true, fetch: noFetch });
+  assert.equal(result.code, 2);
+  assert.match(text(result), /^FAIL\s+engine\s+engine unreachable/m);
+});
+
+test('a profile that expects more memory than the card has is a warning with a number', async (t) => {
+  const root = project(t, {
+    'profiles/heavy.json': `${JSON.stringify({ ...PROFILE, name: 'heavy', expect: { vramGb: 9, secPerImage: null } }, null, 2)}\n`,
+  });
+  const result = await doctor({ root, engine: fakeEngine(), live: true, fetch: noFetch, profile: 'heavy' });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^warn\s+vram\s+.*expects about 9 GiB/m);
+});
+
+test('a non-commercial profile stops the run before it starts', async (t) => {
+  const root = project(t, {
+    'profiles/dev.json': `${JSON.stringify({ ...PROFILE, name: 'dev', license: 'non-commercial' }, null, 2)}\n`,
+  });
+  const result = await doctor({ root, engine: fakeEngine(), live: false, fetch: noFetch, profile: 'dev' });
+  assert.equal(result.code, 3);
+  assert.match(text(result), /^FAIL\s+license\s+non-commercial/m);
+});
+
+test('a conditional licence is a warning that repeats its condition every run', async (t) => {
+  const root = project(t, {
+    'profiles/klein-3.json': `${JSON.stringify({ ...PROFILE, name: 'klein-3', license: 'kommunity-1.0' }, null, 2)}\n`,
+  });
+  const result = await doctor({ root, engine: fakeEngine(), live: false, fetch: noFetch, profile: 'klein-3' });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^warn\s+license\s+kommunity-1\.0 - .*5M USD/m);
+});
+
+test('a profile nobody wrote is a plan error that lists the ones that exist', async (t) => {
+  const root = project(t);
+  const result = await doctor({ root, engine: fakeEngine(), live: false, fetch: noFetch, profile: 'hoard' });
+  assert.equal(result.code, 3);
+  assert.match(text(result), /no profile "hoard" \(have: klein-4b-fp8\)/);
+});
+
+test('a directory that has not been init-ed says so, and says the plan is missing too', async (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  const result = await doctor({ root, engine: fakeEngine(), live: false, fetch: noFetch });
+  assert.equal(result.code, 3);
+  assert.match(text(result), /^warn\s+project\s+no calotype\.json - run `calotype init`$/m);
+  assert.match(text(result), /^FAIL\s+profile\s+no profile "klein-4b-fp8"/m);
+});
+
+test('Ollama absent is a warning: nothing else in the tool needs it', async (t) => {
+  const root = project(t);
+  const result = await doctor({ root, engine: fakeEngine(), live: true, fetch: noFetch });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^warn\s+ollama\s+not reachable at http:\/\/127\.0\.0\.1:11434/m);
+});
+
+test('Ollama present is reported with its version', async (t) => {
+  const root = project(t);
+  const fetch = async () => new Response(JSON.stringify({ version: '0.40.13' }), { status: 200 });
+  const result = await doctor({ root, engine: fakeEngine(), live: true, fetch });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^ok\s+ollama\s+0\.40\.13 at http:\/\/127\.0\.0\.1:11434$/m);
+});
+
+test('weights are only checked when the profile lists them and the home is known', async (t) => {
+  const bare = project(t);
+  const skipped = await doctor({ root: bare, engine: fakeEngine(), live: false, fetch: noFetch });
+  assert.match(text(skipped), /^skip\s+weights\s+the profile lists no files/m);
+
+  const listed = project(t, {
+    'calotype.json': `${JSON.stringify({ engine: { url: 'http://127.0.0.1:8188', home: '/nowhere' }, defaultProfile: 'klein-4b-fp8' }, null, 2)}\n`,
+    'profiles/klein-4b-fp8.json': `${JSON.stringify({ ...PROFILE, files: ['models/diffusion_models/x.safetensors'] }, null, 2)}\n`,
+  });
+  const missing = await doctor({ root: listed, engine: fakeEngine(), live: false, fetch: noFetch });
+  assert.equal(missing.code, 3);
+  assert.match(text(missing), /^FAIL\s+weights\s+missing: models\/diffusion_models\/x\.safetensors$/m);
+});

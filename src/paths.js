@@ -1,0 +1,79 @@
+// Where a project and a run live on disk. Every path the tool touches is spelled here, so
+// the layout has exactly one implementation and `init`, `doctor` and a later `run` cannot
+// disagree about it.
+//
+// A run is a directory named for the millisecond it started, and everything it produces sits
+// inside it: the log that is the record, the human mirror of that log, the images, and the
+// sidecar beside each image.
+
+import path from 'node:path';
+
+export const RUNS_DIR = 'runs';
+export const IMAGES_DIR = 'images';
+export const EVENTS_FILE = 'events.jsonl';
+export const RUN_LOG = 'run.log';
+export const RUN_JSON = 'run.json';
+export const CONFIG_FILE = 'calotype.json';
+export const TEMPLATES_DIR = 'templates';
+export const VARS_DIR = 'vars';
+export const PROFILES_DIR = 'profiles';
+
+export function runsDir(root = process.cwd()) {
+  return path.join(root, RUNS_DIR);
+}
+
+export function runDir(root, stamp) {
+  return path.join(runsDir(root), stamp);
+}
+
+export function eventsPath(root, stamp) {
+  return path.join(runDir(root, stamp), EVENTS_FILE);
+}
+
+export function runLogPath(root, stamp) {
+  return path.join(runDir(root, stamp), RUN_LOG);
+}
+
+export function runJsonPath(root, stamp) {
+  return path.join(runDir(root, stamp), RUN_JSON);
+}
+
+export function imagesDir(root, stamp) {
+  return path.join(runDir(root, stamp), IMAGES_DIR);
+}
+
+/** `<name>.png` under the run's `images/`. The name carries the index, the vars and the seed. */
+export function imagePath(root, stamp, name) {
+  return path.join(imagesDir(root, stamp), `${name}.png`);
+}
+
+/** The provenance of one image, beside it, so an image is never separated from its prompt. */
+export function sidecarPath(root, stamp, name) {
+  return path.join(imagesDir(root, stamp), `${name}.json`);
+}
+
+export function configPath(root = process.cwd()) {
+  return path.join(root, CONFIG_FILE);
+}
+
+export function templatesDir(root = process.cwd()) {
+  return path.join(root, TEMPLATES_DIR);
+}
+
+export function varsDir(root = process.cwd()) {
+  return path.join(root, VARS_DIR);
+}
+
+export function profilesDir(root = process.cwd()) {
+  return path.join(root, PROFILES_DIR);
+}
+
+/**
+ * `2026-12-02T14-31-08-123Z`: sortable, and legal on Windows, where a colon in a directory
+ * name is not. Milliseconds are in the name because two runs can start in the same second,
+ * and the second one must not land inside the first one's directory.
+ */
+export function runStamp(now = new Date()) {
+  const iso = new Date(now).toISOString();
+  return `${iso.slice(0, 10)}T${iso.slice(11, 23).replace(/[:.]/g, '-')}Z`;
+}
