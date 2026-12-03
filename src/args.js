@@ -74,6 +74,10 @@ export const VERB_FLAGS = {
   // `--out` is a directory - the verb makes it, and refuses one that already holds files - and `--run`
   // is the same stamp `run.csv` and `status` take, because the edition is a run and not the newest one.
   export: { booleans: [], values: ['out', 'run'] },
+  // `verify` re-hashes what the log calls done, so the one thing it reads is which run: no `--out`,
+  // because a check that copied the edition it checked would be a second export, and no `--live`,
+  // which is `doctor`'s probe of the machine rather than a reading of one run's files.
+  verify: { booleans: [], values: ['run'] },
   // `run` renders the edition `plan` priced: `--template` and `--vars` choose it the same way, and
   // `--limit` renders a prefix, which is how a first edition is tried before the whole grid is spent.
   // `--max-minutes` stops at the first image boundary past a budget, so a run longer than the evening

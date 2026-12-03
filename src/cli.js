@@ -17,7 +17,7 @@ import { eject } from './control.js';
 import { doctor } from './doctor.js';
 import { createComfy } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
-import { exportEdition, runCsv } from './evidence.js';
+import { exportEdition, runCsv, verifyEdition } from './evidence.js';
 import { init } from './init.js';
 import { plan } from './plan.js';
 import { run, resume } from './run.js';
@@ -229,6 +229,16 @@ export async function main(
         run: typeof opts.run === 'string' ? opts.run : '',
         out: typeof opts.out === 'string' ? opts.out : '',
       });
+      printLines(streams.out, result.lines);
+      return result.code;
+    }
+
+    if (verb === 'verify') {
+      // The pixels against the two records that describe them: the sidecar beside the image and the
+      // `sha256` the log recorded. No config, no engine and no clock, for the reason `run.csv` gives -
+      // the log and the sidecar are already on disk - and this verb writes nothing at all, because the
+      // record of a run is what the run wrote. Exit 1 is the mismatch, and 3 is a run that is not there.
+      const result = verifyEdition({ root, run: typeof opts.run === 'string' ? opts.run : '' });
       printLines(streams.out, result.lines);
       return result.code;
     }
