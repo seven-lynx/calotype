@@ -17,6 +17,12 @@
 // Nothing here opens a socket: the engine and `/view` arrive through the injected `engine` and
 // `fetch`, and the clock is injected too, so a two-minute poll loop and a thirty-minute deadline
 // cost a test nothing.
+//
+// A stop is a boundary and not a kill (D3): a SIGINT, or a `.pause` file in the run's own directory,
+// is read between two images, so the image in flight is written with its event and the log ends on a
+// `run.pause` or a `run.abort` that this loop wrote. A paused run exits 0 and is a `resume`; an
+// aborted one exits 4, and its log is a `resume` too - the difference is whether the operator meant
+// it, not whether the edition is finished.
 
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
@@ -24,12 +30,13 @@ import path from 'node:path';
 
 import { realClock } from './clock.js';
 import { readConfig } from './config.js';
+import { ABORT, clearSentinel, createControl, stopLine } from './control.js';
 import { EngineError } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
 import { writeAtomic } from './fsx.js';
 import { graph, graphFor } from './graph.js';
 import { localIso, openJournal, readEvents } from './journal.js';
-import { EVENTS_FILE, GRAPHS_DIR, PROFILES_DIR, RUNS_DIR, RUN_JSON, eventsPath, runDir, runJsonPath, runStamp, runsDir } from './paths.js';
+import { EVENTS_FILE, GRAPHS_DIR, PAUSE_FILE, PROFILES_DIR, RUNS_DIR, RUN_JSON, eventsPath, pausePath, runDir, runJsonPath, runStamp, runsDir } from './paths.js';
 import { plan } from './plan.js';
 import { renderSubset } from './profiles.js';
 import { fetchView, sha256, writeShot } from './shots.js';
@@ -363,6 +370,7 @@ export async function run(options = {}) {
     limit = '',
     pollMs = POLL_MS,
     waitMs = WAIT_MS,
+    signals = process,
   } = options;
 
   // A run without an engine is a bug in the caller and not a project error: there is no file the
@@ -446,14 +454,39 @@ export async function run(options = {}) {
     waitMs,
   });
 
+  // The listener outlives no run: it is installed here, where the directory it watches exists, and
+  // removed in the `finally` below, so a process that rendered once still dies on Ctrl-C afterwards.
+  const control = createControl({ signals, sentinel: pausePath(root, stamp) });
+
   let failure = null;
+  let stopped = null;
   try {
     journal.append({ type: 'run.start', stamp, planned: total });
-    for (const step of edition.steps.slice(0, prefix)) await renderStep(context, step);
-    journal.append({ type: 'run.end' });
+    for (const step of edition.steps.slice(0, prefix)) {
+      await renderStep(context, step);
+      // Between two images and never inside one: a pause that abandoned the image in flight would
+      // leave a `step.start` with no answer, which is the shape of a kill and not of a stop.
+      const stop = control.pending();
+      if (stop !== null) {
+        stopped = { ...stop, after: step.step };
+        break;
+      }
+    }
+    // A stopped run has not ended: the log says paused or aborted, and `run.json` keeps its null
+    // `endedAt` until a `resume` writes the `run.end` this loop did not.
+    if (stopped === null) {
+      journal.append({ type: 'run.end' });
+    } else {
+      journal.append({
+        type: stopped.stop === ABORT ? 'run.abort' : 'run.pause',
+        reason: stopped.reason,
+        after: stopped.after,
+      });
+    }
   } catch (error) {
     failure = error;
   } finally {
+    control.dispose();
     journal.close();
   }
 
@@ -468,11 +501,15 @@ export async function run(options = {}) {
   }
   if (failure !== null) throw failure;
 
+  if (stopped !== null) lines.push(stopLine(stopped, prefix));
   if (lines.length > 0) lines.push('');
   lines.push(...finished.report.lines);
 
   return {
-    code: finished.counts.failed === 0 ? 0 : 1,
+    // 4 is a budget stop and an abort is one: the edition is whole on disk and unfinished in the log.
+    // A pause is neither, so it keeps the code the counts earn - 0 unless a step failed, and the fold
+    // already says a failed step outranks a paused run.
+    code: stopped !== null && stopped.stop === ABORT ? 4 : finished.counts.failed === 0 ? 0 : 1,
     lines,
     stamp,
     manifestFile,
@@ -681,6 +718,9 @@ export async function resume(options = {}) {
 
   let failure = null;
   try {
+    // D3's file is the stop this verb answers, so it is read and removed here: a `.pause` left on
+    // disk would stop the resume at its first boundary and no run would ever get past image one.
+    clearSentinel(pausePath(root, stamp), { where: `${RUNS_DIR}/${stamp}/${PAUSE_FILE}` });
     journal.append({ type: 'run.resume', stamp, remaining: remaining.length });
     for (const step of remaining) await renderStep(context, step);
     // The edition is whole again, so the log says it ended: a run that stopped on a failure had no

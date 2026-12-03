@@ -143,7 +143,8 @@ export async function main(
       // The one verb that spends the card. Both requests it makes - `/prompt` and `/view` - go
       // through the same injected `fetch`, so the suite renders a whole edition with no ComfyUI
       // running, and a run that is asked for on a machine with no engine stops at exit 2 before a
-      // directory is created.
+      // directory is created. `signals` is the same seam for the SIGINT a pause reads: a test hands
+      // in an emitter, a real run gets `process`.
       const config = readConfig(root);
       const fetch = deps.fetch ?? globalThis.fetch;
       const engine = deps.engine ?? createComfy({ baseUrl: config.engine.url, clock, fetch });
@@ -153,6 +154,7 @@ export async function main(
         engine,
         fetch,
         clock,
+        signals: deps.signals,
         template: typeof opts.template === 'string' ? opts.template : '',
         vars: typeof opts.vars === 'string' ? opts.vars : '',
         limit: typeof opts.limit === 'string' ? opts.limit : '',

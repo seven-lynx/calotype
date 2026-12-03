@@ -13,6 +13,12 @@ export const IMAGES_DIR = 'images';
 export const EVENTS_FILE = 'events.jsonl';
 export const RUN_LOG = 'run.log';
 export const RUN_JSON = 'run.json';
+
+/**
+ * The sentinel a render reads between images (D3). It is a file and not a command because a sibling
+ * `calotype pause` cannot reach a running render on Windows; a file in the run's own directory can.
+ */
+export const PAUSE_FILE = '.pause';
 export const CONFIG_FILE = 'calotype.json';
 export const TEMPLATES_DIR = 'templates';
 export const VARS_DIR = 'vars';
@@ -37,6 +43,11 @@ export function runLogPath(root, stamp) {
 
 export function runJsonPath(root, stamp) {
   return path.join(runDir(root, stamp), RUN_JSON);
+}
+
+/** Where a stop from outside the process is written: inside the run it stops, and nowhere else. */
+export function pausePath(root, stamp) {
+  return path.join(runDir(root, stamp), PAUSE_FILE);
 }
 
 export function imagesDir(root, stamp) {
