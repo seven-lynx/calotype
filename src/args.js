@@ -100,3 +100,82 @@ export function coerceBooleans(opts, names = BOOLEANS) {
   }
   return opts;
 }
+
+/** Every flag the whole surface declares, so a refusal can point at the nearest one. */
+function declaredFlags() {
+  const all = new Set(['help', 'version']);
+  for (const table of Object.values(VERB_FLAGS)) {
+    for (const name of [...table.booleans, ...table.values]) all.add(name);
+  }
+  return [...all];
+}
+
+/** The verbs that declare `name`, so `init --live` can say whose flag it is. */
+function verbsDeclaring(name) {
+  return Object.entries(VERB_FLAGS)
+    .filter(([, table]) => table.booleans.includes(name) || table.values.includes(name))
+    .map(([verb]) => verb);
+}
+
+/** Levenshtein, because `--life` for `--live` is a slipped finger and not an unknown word. */
+function distance(left, right) {
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= left.length; row += 1) {
+    const current = [row];
+    for (let column = 1; column <= right.length; column += 1) {
+      const cost = left[row - 1] === right[column - 1] ? 0 : 1;
+      current[column] = Math.min(previous[column] + 1, current[column - 1] + 1, previous[column - 1] + cost);
+    }
+    previous = current;
+  }
+  return previous[right.length];
+}
+
+/**
+ * The flag someone probably meant: a prefix of it, or one or two keys away. Beyond that the guess
+ * stops, because a refusal that names a flag nobody meant is worse than one that names none.
+ */
+export function nearestFlag(name, candidates = declaredFlags()) {
+  let best = null;
+  let bestScore = Infinity;
+  for (const candidate of candidates) {
+    if (candidate === name) continue;
+    const prefix = name.length > 0 && (candidate.startsWith(name) || name.startsWith(candidate));
+    const score = prefix ? 0 : distance(name, candidate);
+    if (score < bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+  return bestScore <= 2 ? best : null;
+}
+
+function unknownFlag(name, verb, table) {
+  const owners = verbsDeclaring(name).filter((owner) => owner !== verb);
+  if (owners.length > 0) return `--${name} is a flag of ${owners[0]}, not of ${verb}`;
+  const nearest = nearestFlag(name);
+  if (nearest !== null) return `--${name} is not a flag of ${verb} - did you mean --${nearest}?`;
+  const reads = [...table.booleans, ...table.values].map((flag) => `--${flag}`);
+  return reads.length === 0
+    ? `${verb} reads no flags, and --${name} is not one`
+    : `--${name} is not a flag of ${verb} (it reads ${reads.join(', ')})`;
+}
+
+/**
+ * A verb reads only the flags it declares, and a value flag reads only a value. `doctor --life`
+ * used to land in `opts.life`, so the probe it meant was skipped and the run exited 0; here it
+ * is a plan error that names `--live`.
+ */
+export function checkFlags(opts, verb) {
+  const table = VERB_FLAGS[verb];
+  // An unknown verb is reported as an unknown verb: a flag refusal would answer another question.
+  if (table === undefined) return opts;
+  const allowed = new Set(['help', 'version', ...table.booleans, ...table.values]);
+  for (const [name, value] of Object.entries(opts)) {
+    if (!allowed.has(name)) throw new PlanError(unknownFlag(name, verb, table));
+    if (table.values.includes(name) && typeof value !== 'string') {
+      throw new PlanError(`--${name} takes a value (--${name} NAME)`);
+    }
+  }
+  return opts;
+}

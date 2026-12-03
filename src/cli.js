@@ -9,7 +9,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { BOOLEANS, booleanNames, coerceBooleans, parseArgs } from './args.js';
+import { BOOLEANS, booleanNames, checkFlags, coerceBooleans, parseArgs } from './args.js';
 import { realClock } from './clock.js';
 import { readConfig } from './config.js';
 import { doctor } from './doctor.js';
@@ -70,6 +70,7 @@ export async function main(
 
   try {
     coerceBooleans(opts, booleanNames(verb));
+    checkFlags(opts, verb);
 
     if (opts.version === true) {
       streams.out(VERSION);

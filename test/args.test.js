@@ -11,8 +11,10 @@ import {
   BOOLEAN_WORDS,
   VERB_FLAGS,
   booleanNames,
+  checkFlags,
   coerceBoolean,
   coerceBooleans,
+  nearestFlag,
   parseArgs,
 } from '../src/args.js';
 import { main } from '../src/cli.js';
@@ -141,4 +143,60 @@ test('init --force=1 overwrites what a bare init keeps', async (t) => {
   const forced = capture();
   assert.equal(await main(['init', '--force=1'], forced.streams, root), 0);
   assert.match(forced.out.join('\n'), /wrote\s+.*calotype\.json/);
+});
+
+test('doctor --life is refused, and the refusal names --live', async (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  write(root, PROJECT);
+  const engine = fakeEngine();
+  const { streams, err } = capture();
+  assert.equal(await main(['doctor', '--life'], streams, root, { engine, fetch: noFetch }), 3);
+  assert.match(err.join('\n'), /^FAIL\s+--life is not a flag of doctor - did you mean --live\?$/m);
+  assert.equal(engine.calls.stats, 0);
+});
+
+test('a flag another verb owns says whose it is', async (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  const { streams, err } = capture();
+  assert.equal(await main(['init', '--live'], streams, root), 3);
+  assert.match(err.join('\n'), /--live is a flag of doctor, not of init/);
+});
+
+test('a flag nobody meant is refused without a guess', () => {
+  assert.throws(
+    () => checkFlags({ nope: true }, 'doctor'),
+    (error) =>
+      error instanceof PlanError && /--nope is not a flag of doctor \(it reads --live, --profile\)/.test(error.message),
+  );
+  assert.equal(nearestFlag('life'), 'live');
+  assert.equal(nearestFlag('prof'), 'profile');
+  assert.equal(nearestFlag('nope'), null);
+});
+
+test('--profile with no value is refused rather than read as a boolean', async (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  write(root, PROJECT);
+  const { streams, err } = capture();
+  assert.equal(await main(['doctor', '--profile'], streams, root, { engine: fakeEngine(), fetch: noFetch }), 3);
+  assert.match(err.join('\n'), /--profile takes a value \(--profile NAME\)/);
+});
+
+test('--profile NAME still reads a value, and its result is the check that fails', async (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  write(root, PROJECT);
+  const { streams, out } = capture();
+  assert.equal(await main(['doctor', '--profile', 'nope'], streams, root, { engine: fakeEngine(), fetch: noFetch }), 3);
+  assert.match(out.join('\n'), /no profile "nope"/);
+});
+
+test('an unknown verb is still not a verb, not a flag failure', async (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  const { streams, err } = capture();
+  assert.equal(await main(['runn', '--x'], streams, root), 2);
+  assert.match(err.join('\n'), /not a verb: runn/);
 });
