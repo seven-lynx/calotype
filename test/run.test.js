@@ -12,15 +12,19 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { main } from '../src/cli.js';
+import { EngineError } from '../src/engine/comfyui.js';
 import { readEvents } from '../src/journal.js';
 import { eventsPath, imagesDir, runJsonPath, runsDir } from '../src/paths.js';
 import { PNG_MAGIC, sha256 } from '../src/shots.js';
 import { emptyState, fold } from '../src/state.js';
-import { PROFILE, fastClock, makeRoot, remove, write } from './tree.js';
+import { PROFILE, fastClock, makeRoot, read, remove, write } from './tree.js';
 
-/** The seed and the prompt `init`'s own template and grid resolve to, pinned by `test/plan.test.js`. */
+/** The seeds and prompts `init`'s own template and grid resolve to, pinned by `test/plan.test.js`. */
 const FIRST_SEED = 665593907688707;
+const SECOND_SEED = 3760414491458818;
 const FIRST_PROMPT = 'a matte black coffee tumbler on a weathered oak desk, soft window light, 35mm film, no text overlays';
+const FIRST_IMAGE = '0001__a-matte-black-coffee-tumbler__s665593907688707';
+const SECOND_IMAGE = '0002__a-cream-knit-sweater__s3760414491458818';
 
 function capture() {
   const out = [];
@@ -33,17 +37,18 @@ function capture() {
 }
 
 /**
- * An engine that finishes every prompt, or refuses the ones `answer` names. The image it reports is
- * named after the prompt, so two steps of one edition resolve to two different bodies.
+ * An engine that finishes every prompt, or refuses the ones `answer` names, or goes away on the ones
+ * `die` names. The last is a kill: an `EngineError` leaves `renderStep` as the environment's failure,
+ * so a run stops between two images with the step it was waiting on left underway.
  */
-function scriptedEngine({ answer = () => 'done' } = {}) {
+function scriptedEngine({ answer = () => 'done', die = () => false, version = '0.3.60' } = {}) {
   const calls = { stats: 0, submits: [], histories: [] };
   return {
     baseUrl: 'http://127.0.0.1:8188',
     calls,
     async stats() {
       calls.stats += 1;
-      return { version: '0.3.60', devices: [], vramTotal: 0, vramFree: 0 };
+      return { version, devices: [], vramTotal: 0, vramFree: 0 };
     },
     async submit(prompt) {
       calls.submits.push(prompt);
@@ -52,6 +57,9 @@ function scriptedEngine({ answer = () => 'done' } = {}) {
     async history(promptId) {
       calls.histories.push(promptId);
       const step = Number(promptId.slice('prompt-'.length));
+      if (die(step)) {
+        throw new EngineError(`the engine went away while step ${step} rendered`, { code: 'unreachable' });
+      }
       if (answer(step) === 'failed') {
         return {
           state: 'failed',
@@ -288,4 +296,223 @@ test('a profile that names no graph stops at exit 3 with the engine untouched', 
   assert.match(err.join('\n'), /names no graph/);
   assert.equal(engine.calls.stats, 0);
   assert.equal(existsSync(runsDir(root)), false);
+});
+
+test('a run killed after image 1 resumes with one submission and two images on disk', async (t) => {
+  const root = await project(t);
+  const killed = scriptedEngine({ die: (step) => step === 2 });
+  const first = await render(root, ['run'], { engine: killed });
+  assert.equal(first.code, 2);
+  assert.match(first.err.join('\n'), /the engine went away while step 2 rendered/);
+
+  const stamp = onlyStamp(root);
+  assert.equal(shots(root, stamp).images.length, 1);
+  const killedState = manifestAndState(root, stamp);
+  assert.equal(killedState.state.steps[2].status, 'failed');
+  assert.equal(killedState.state.run.closed, false);
+  assert.equal(killedState.manifest.endedAt, null);
+
+  const resumed = await render(root, ['resume'], { engine: scriptedEngine() });
+  assert.equal(resumed.code, 0);
+  assert.deepEqual(resumed.err, []);
+  // The step the log called done is not submitted again: a kill costs the images it lost, not the run.
+  assert.equal(resumed.engine.calls.submits.length, 1);
+
+  const landed = shots(root, stamp);
+  assert.deepEqual(landed.images, [`${FIRST_IMAGE}.png`, `${SECOND_IMAGE}.png`]);
+  assert.deepEqual(landed.sidecars, [`${FIRST_IMAGE}.json`, `${SECOND_IMAGE}.json`]);
+
+  const { manifest, state } = manifestAndState(root, stamp);
+  assert.equal(state.run.resumes, 1);
+  assert.deepEqual(manifest.counts, { planned: 2, done: 2, failed: 0, skipped: 0 });
+  assert.deepEqual(manifest.counts, {
+    planned: state.counts.planned,
+    done: state.counts.done,
+    failed: state.counts.failed,
+    skipped: state.counts.skipped,
+  });
+  // The run had no end time to write, and the verb that finished the edition writes one.
+  assert.equal(typeof manifest.endedAt, 'string');
+
+  const log = readEvents(eventsPath(root, stamp));
+  assert.deepEqual(log.events.map((event) => event.type), [
+    'run.start',
+    'step.start',
+    'step.submit',
+    'step.done',
+    'step.start',
+    'step.submit',
+    'step.fail',
+    'run.resume',
+    'step.start',
+    'step.submit',
+    'step.done',
+    'run.end',
+  ]);
+  // One log, numbered once: the resumed events continue where the run stopped.
+  assert.deepEqual(
+    log.events.map((event) => event.seq),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  );
+  assert.match(resumed.out.join('\n'), /^status\s+done$/m);
+  assert.match(resumed.out.join('\n'), /2 planned, 2 done, 0 failed, 0 skipped, 0 remaining/);
+});
+
+test('a log torn mid-line is a kill a resume finishes, and the fragment stays a warning', async (t) => {
+  const root = await project(t);
+  const killed = scriptedEngine({ die: (step) => step === 2 });
+  await render(root, ['run'], { engine: killed });
+  const stamp = onlyStamp(root);
+
+  // A kill lands mid-write: the last line has no newline on it, and it is not an event. The fold drops
+  // it with a warn, so the step it belonged to is one the log calls underway - which is the step a
+  // resume renders again.
+  const file = path.join(runsDir(root), stamp, 'events.jsonl');
+  const text = readFileSync(file, 'utf8');
+  const torn = text.slice(0, -6);
+  assert.notEqual(torn, text);
+  write(root, { [`runs/${stamp}/events.jsonl`]: torn });
+
+  const { code } = await render(root, ['resume']);
+  assert.equal(code, 0);
+  assert.equal(shots(root, stamp).images.length, 2);
+
+  // The journal terminates the fragment before its first append, so the log is whole again; a later
+  // read can no longer tell that line from a log someone edited, and it says so as a warning and not
+  // a refusal. The events after it are still the record, which is the point of terminating it.
+  const { state } = manifestAndState(root, stamp);
+  assert.equal(state.warnings.length, 1);
+  assert.equal(state.warnings[0].kind, 'line');
+  assert.equal(readFileSync(file, 'utf8').endsWith('\n'), true);
+});
+
+test('a resumed step is the seed the log recorded, not a second draw', async (t) => {
+  const root = await project(t);
+  await render(root, ['run', '--limit', '1']);
+  const stamp = onlyStamp(root);
+
+  const { engine } = await render(root, ['resume']);
+  assert.equal(engine.calls.submits.length, 1);
+  // The submitted graph and the sidecar agree, and both agree with `plan`'s own seed for step 2.
+  assert.equal(engine.calls.submits[0].noise.inputs.noise_seed, SECOND_SEED);
+  const sidecar = JSON.parse(readFileSync(path.join(imagesDir(root, stamp), `${SECOND_IMAGE}.json`), 'utf8'));
+  assert.equal(sidecar.seed, SECOND_SEED);
+  assert.equal(sidecar.name, 'a cream knit sweater');
+
+  // A run the `--limit` closed is finished the same way a kill's log is: the fold decides, not the flag.
+  const { manifest } = manifestAndState(root, stamp);
+  assert.deepEqual(manifest.counts, { planned: 2, done: 2, failed: 0, skipped: 0 });
+});
+
+test('a graph edited between two runs stops the resume before the engine is asked', async (t) => {
+  const root = await project(t);
+  await render(root, ['run', '--limit', '1']);
+  const stamp = onlyStamp(root);
+  const before = readEvents(eventsPath(root, stamp)).events;
+
+  const text = read(root, 'graphs/flux2.json');
+  const edited = text.replace('"filename_prefix": "calotype"', '"filename_prefix": "elsewhere"');
+  assert.notEqual(edited, text, 'the graph edit has to change a byte');
+  write(root, { 'graphs/flux2.json': edited });
+
+  const { code, err, engine } = await render(root, ['resume']);
+  assert.equal(code, 3);
+  assert.match(
+    err.join('\n'),
+    /graphs\/flux2\.json changed since runs\/[^/]+\/run\.json was written \(sha256 [0-9a-f]{12} -> [0-9a-f]{12}\)/,
+  );
+  // The refusal is before the first socket and before the first line: nothing was asked, nothing appended.
+  assert.equal(engine.calls.stats, 0);
+  assert.equal(engine.calls.submits.length, 0);
+  assert.deepEqual(readEvents(eventsPath(root, stamp)).events, before);
+});
+
+test('a template, a grid or a profile edited between two runs is a different edition', async (t) => {
+  const cases = [
+    // A sentence after the body is a different prompt, so it is a different edition and not a comment.
+    { file: 'templates/smoke.md', change: (text) => `${text}\nrender it warm.\n` },
+    { file: 'vars/example.csv', change: (text) => `${text}a linen shirt,pine\n` },
+    { file: 'profiles/klein-4b-fp8.json', change: (text) => text.replace('"steps": 4', '"steps": 8') },
+  ];
+
+  for (const { file, change } of cases) {
+    const root = await project(t);
+    await render(root, ['run', '--limit', '1']);
+    const text = read(root, file);
+    const edited = change(text);
+    assert.notEqual(edited, text, `${file} has to change a byte`);
+    write(root, { [file]: edited });
+
+    const { code, err, engine } = await render(root, ['resume']);
+    assert.equal(code, 3, file);
+    assert.ok(err.join('\n').includes(`${file} changed since`), `${file}: ${err.join('\n')}`);
+    assert.equal(engine.calls.submits.length, 0, file);
+  }
+});
+
+test('a profile note is prose, so a resume does not refuse it', async (t) => {
+  const root = await project(t);
+  await render(root, ['run', '--limit', '1']);
+  const text = read(root, 'profiles/klein-4b-fp8.json');
+  const noted = text.replace('"license"', '"note": "tried on a 3060",\n  "license"');
+  assert.notEqual(noted, text);
+  write(root, { 'profiles/klein-4b-fp8.json': noted });
+
+  // The manifest compares the profile's render `hash` and not its bytes, so a comment between two
+  // runs is not a different edition (D1) - the same rule that keeps a note from reseeding a render.
+  const { code, out, engine } = await render(root, ['resume']);
+  assert.equal(code, 0);
+  assert.equal(engine.calls.submits.length, 1);
+  assert.match(out.join('\n'), /2 planned, 2 done/);
+});
+
+test('a finished run has nothing to resume, and its log is left alone', async (t) => {
+  const root = await project(t);
+  await render(root);
+  const stamp = onlyStamp(root);
+  const before = readEvents(eventsPath(root, stamp)).events;
+
+  const { code, err, engine } = await render(root, ['resume']);
+  assert.equal(code, 3);
+  assert.match(err.join('\n'), /calls 2 of 2 steps done and 0 skipped - there is nothing to resume/);
+  assert.equal(engine.calls.stats, 0);
+  assert.deepEqual(readEvents(eventsPath(root, stamp)).events, before);
+});
+
+test('resume reads --run, and refuses a flag of run that it does not read', async (t) => {
+  const root = await project(t);
+  const none = await render(root, ['resume']);
+  assert.equal(none.code, 3);
+  assert.match(none.err.join('\n'), /no runs in runs\/ - a run writes one under its stamp, and resume has nothing to finish/);
+
+  await render(root, ['run', '--limit', '1']);
+  const stamp = onlyStamp(root);
+
+  // `--limit` is `run`'s flag and the edition is already chosen: a resume re-choosing it would be a
+  // second run under the first run's stamp (D2).
+  const limited = await render(root, ['resume', '--limit', '1']);
+  assert.equal(limited.code, 3);
+  assert.match(limited.err.join('\n'), /--limit is a flag of run, not of resume/);
+
+  const named = await render(root, ['resume', '--run', stamp]);
+  assert.equal(named.code, 0);
+  assert.equal(named.engine.calls.submits.length, 1);
+
+  const wrong = await render(root, ['resume', '--run', 'nonesuch']);
+  assert.equal(wrong.code, 3);
+  assert.match(wrong.err.join('\n'), /no run "nonesuch" \(have: /);
+});
+
+test('an engine that finishes an edition started on another one is named, and the manifest keeps the first', async (t) => {
+  const root = await project(t);
+  await render(root, ['run', '--limit', '1'], { engine: scriptedEngine({ version: '0.3.60' }) });
+  const stamp = onlyStamp(root);
+
+  const { code, out } = await render(root, ['resume'], { engine: scriptedEngine({ version: '0.3.61' }) });
+  assert.equal(code, 0);
+  assert.match(out.join('\n'), /warn {2}the engine is 0\.3\.61 and runs\/[^/]+\/run\.json says 0\.3\.60/);
+  assert.match(out.join('\n'), /the seeds are held and the pixels are not \(D8\)/);
+  // The version is the one the run began on: an upgrade between two halves is the machine's business,
+  // and rewriting the record would hide that the edition has two of them (D8).
+  assert.equal(JSON.parse(readFileSync(runJsonPath(root, stamp), 'utf8')).engine.version, '0.3.60');
 });

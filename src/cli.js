@@ -18,7 +18,7 @@ import { createComfy } from './engine/comfyui.js';
 import { EnvironmentError, PlanError } from './errors.js';
 import { init } from './init.js';
 import { plan } from './plan.js';
-import { run } from './run.js';
+import { run, resume } from './run.js';
 import { status } from './status.js';
 
 // The grammar moved to `src/args.js` and stays reachable from here: the suite drives `parseArgs`
@@ -42,6 +42,8 @@ usage
   calotype run [--template NAME]      the edition, one image at a time, as the log records it
         [--vars NAME]                 (the same template and grid plan prices)
         [--limit N]                   a prefix of the edition - one row before the whole grid
+  calotype resume [--run STAMP]       finish the steps a run's log does not call done
+                                      (default: the newest run in runs/)
   calotype status [--run STAMP]       the fold of a run's log: what is done and what is left
         [--json]                      (default: the newest run in runs/)
   calotype help                       this text
@@ -154,6 +156,25 @@ export async function main(
         template: typeof opts.template === 'string' ? opts.template : '',
         vars: typeof opts.vars === 'string' ? opts.vars : '',
         limit: typeof opts.limit === 'string' ? opts.limit : '',
+      });
+      printLines(streams.out, result.lines);
+      return result.code;
+    }
+
+    if (verb === 'resume') {
+      // The log is the plan here: the template, the grid and the seeds come from `run.json`, and the
+      // steps come from the fold. Both requests go through the same injected `fetch`, so a resume on
+      // a machine with no engine stops at exit 2 with the log exactly as the run left it.
+      const config = readConfig(root);
+      const fetch = deps.fetch ?? globalThis.fetch;
+      const engine = deps.engine ?? createComfy({ baseUrl: config.engine.url, clock, fetch });
+      const result = await resume({
+        root,
+        config,
+        engine,
+        fetch,
+        clock,
+        run: typeof opts.run === 'string' ? opts.run : '',
       });
       printLines(streams.out, result.lines);
       return result.code;

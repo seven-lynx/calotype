@@ -70,6 +70,10 @@ export const VERB_FLAGS = {
   // `run` renders the edition `plan` priced: `--template` and `--vars` choose it the same way, and
   // `--limit` renders a prefix, which is how a first edition is tried before the whole grid is spent.
   run: { booleans: [], values: ['template', 'vars', 'limit'] },
+  // `resume` finishes the edition a run's own manifest names, so the one flag it reads is which run:
+  // `--template`, `--vars` and `--limit` do not appear here, because a resume that re-chose the
+  // edition would be a second run under the first run's stamp (D2).
+  resume: { booleans: [], values: ['run'] },
 
   help: { booleans: [], values: [] },
 };

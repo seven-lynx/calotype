@@ -29,12 +29,12 @@ import { EnvironmentError, PlanError } from './errors.js';
 import { writeAtomic } from './fsx.js';
 import { graph, graphFor } from './graph.js';
 import { localIso, openJournal, readEvents } from './journal.js';
-import { EVENTS_FILE, GRAPHS_DIR, RUNS_DIR, eventsPath, runDir, runJsonPath, runStamp, runsDir } from './paths.js';
+import { EVENTS_FILE, GRAPHS_DIR, PROFILES_DIR, RUNS_DIR, RUN_JSON, eventsPath, runDir, runJsonPath, runStamp, runsDir } from './paths.js';
 import { plan } from './plan.js';
 import { renderSubset } from './profiles.js';
 import { fetchView, sha256, writeShot } from './shots.js';
 import { emptyState, fold } from './state.js';
-import { status } from './status.js';
+import { chooseStamp, status } from './status.js';
 
 /** The `version` `run.json` carries (D6). Bumped only when a field's meaning changes. */
 export const RUN_JSON_VERSION = 1;
@@ -131,6 +131,19 @@ function weightsOf(profile, home) {
 function inertKeys(loaded, profile) {
   const declared = new Set(Object.keys(loaded.declare));
   return Object.keys(renderSubset(profile)).filter((key) => !declared.has(key));
+}
+
+/**
+ * The same warning, as the lines a verb prints before its first image. `resume` prints it too,
+ * because it renders the same graph: two verbs warning differently about one file would be two
+ * opinions about what a key does, and the operator would have to pick one.
+ */
+function inertWarnings(loaded, profile, graphWhere) {
+  return inertKeys(loaded, profile).map(
+    (key) =>
+      `warn  ${profile.name}.${key} is ${JSON.stringify(profile[key])}, and ${graphWhere} declares no ${key} - ` +
+      'the key moves the seed and nothing else, so two values of it render one graph',
+  );
 }
 
 /**
@@ -273,6 +286,42 @@ async function renderStep(context, step) {
 }
 
 /**
+ * What one render of this edition needs, built once from the manifest that recorded it: `run` passes
+ * the manifest it just wrote and `resume` the one it read, so a step filled by either is the same
+ * step. `baseUrl` is the engine's own address and not the manifest's, because `/prompt` and `/view`
+ * have to be one host: a resumed run that fetched its bytes from where the first run's engine used
+ * to be would be reading another machine's output directory (D8).
+ */
+function contextFor({ root, stamp, manifest, edition, profile, loaded, clock, engine, fetch, journal, pollMs, waitMs }) {
+  return {
+    root,
+    stamp,
+    loaded,
+    edition,
+    profile,
+    clock,
+    engine,
+    fetch,
+    journal,
+    pollMs,
+    waitMs,
+    graphWhere: manifest.graph.file,
+    baseUrl: String(engine.baseUrl ?? manifest.engine?.url ?? ''),
+    // What every sidecar of the edition says about the edition: the four files a render read, minus
+    // the one per step.
+    shared: {
+      negative: String(edition.template.meta?.negative ?? ''),
+      template: manifest.template,
+      profile: profile.name,
+      profileHash: profile.hash,
+      graph: manifest.graph,
+      width: profile.width,
+      height: profile.height,
+    },
+  };
+}
+
+/**
  * The manifest again, from the log. `counts` is the fold's answer and not a counter's, and `endedAt`
  * is written only for a run the log says ended: a run that stopped on a failure has no end time,
  * because it has not ended - a `resume` does that.
@@ -336,12 +385,7 @@ export async function run(options = {}) {
   };
 
   const lines = [];
-  for (const key of inertKeys(loaded, profile)) {
-    lines.push(
-      `warn  ${profile.name}.${key} is ${JSON.stringify(profile[key])}, and ${graphWhere} declares no ${key} - ` +
-        'the key moves the seed and nothing else, so two values of it render one graph',
-    );
-  }
+  lines.push(...inertWarnings(loaded, profile, graphWhere));
 
   const total = edition.steps.length;
   const prefix = limitOf(limit, total, lines);
@@ -387,32 +431,20 @@ export async function run(options = {}) {
   const manifestFile = writeAtomic(runJsonPath(root, stamp), `${JSON.stringify(manifest, null, 2)}\n`);
 
   const journal = openJournal({ file: eventsPath(root, stamp), clock });
-  const context = {
+  const context = contextFor({
     root,
     stamp,
-    loaded,
+    manifest,
     edition,
     profile,
+    loaded,
     clock,
     engine,
     fetch,
     journal,
     pollMs,
     waitMs,
-    graphWhere,
-    baseUrl: manifest.engine.url,
-    // What every sidecar of the edition says about the edition: the four files a render read, minus
-    // the one per step.
-    shared: {
-      negative: String(edition.template.meta?.negative ?? ''),
-      template: manifest.template,
-      profile: profile.name,
-      profileHash: profile.hash,
-      graph: manifest.graph,
-      width: profile.width,
-      height: profile.height,
-    },
-  };
+  });
 
   let failure = null;
   try {
@@ -444,6 +476,237 @@ export async function run(options = {}) {
     lines,
     stamp,
     manifestFile,
+    manifest: finished.manifest,
+    state: finished.report.state,
+  };
+}
+
+/** The stem `plan`'s flags take, out of the `templates/NAME.md` a manifest recorded. */
+function stemOfFile(where, ext) {
+  const name = String(where ?? '').split('/').pop() ?? '';
+  return name.toLowerCase().endsWith(ext) ? name.slice(0, -ext.length) : name;
+}
+
+/** Twelve hex digits: enough to see that a hash moved, and the file beside it holds all sixty-four. */
+function short(hash) {
+  return typeof hash === 'string' && hash !== '' ? hash.slice(0, 12) : 'nothing recorded';
+}
+
+/**
+ * The manifest a run wrote before its first image, read back. A missing one is a plan error for the
+ * reason a missing log is one (06/03): a run writes both before it renders, so a directory without
+ * them is not a run. A file that is not a manifest this build understands is the operator's problem
+ * only because there is nothing else it can be - a run.json nobody can read names no edition.
+ */
+function readManifest(root, stamp) {
+  const where = `${RUNS_DIR}/${stamp}/${RUN_JSON}`;
+  let text;
+  try {
+    text = readFileSync(runJsonPath(root, stamp), 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      throw new PlanError(
+        `${where} is missing - a run writes its manifest before its first image, so a directory without one is not a run`,
+      );
+    }
+    throw new EnvironmentError(`${where} cannot be read: ${error.message}`);
+  }
+
+  let manifest;
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    throw new PlanError(`${where} is not JSON - whatever wrote over it took the edition it named with it`);
+  }
+  if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    throw new PlanError(`${where} is not a manifest - it holds ${JSON.stringify(manifest)}`);
+  }
+  if (manifest.version !== RUN_JSON_VERSION) {
+    throw new PlanError(
+      `${where} is v ${JSON.stringify(manifest.version)}, and this build knows v ${RUN_JSON_VERSION} - a manifest from another build is not an edition this one can finish`,
+    );
+  }
+
+  // The three files a resume re-reads, and the manifest is the only place they are named: the verb
+  // takes no `--template`, `--vars` or graph flag, because the edition to finish is the one the log
+  // began and a flag would be a request for a different one.
+  for (const key of ['template', 'vars', 'graph']) {
+    const input = manifest[key];
+    if (input === null || typeof input !== 'object' || typeof input.file !== 'string' || input.file === '') {
+      throw new PlanError(
+        `${where} names no ${key} - a run records its inputs before its first image, so a manifest without one cannot say which edition to finish`,
+      );
+    }
+  }
+  return manifest;
+}
+
+/**
+ * The edition a manifest recorded, or a plan error naming what moved. The four inputs are compared
+ * as `run.json` recorded them: a template's and a grid's sha256, the profile's render `hash`, and the
+ * graph's bytes. A graph whose node values changed is a different render input the seed cannot see
+ * (07/03); a template or a grid edited in between is a different edition outright. Either way the
+ * answer is a new run under a new stamp (D2), because the alternative is an image whose sidecar says
+ * a seed that no longer describes what was submitted.
+ *
+ * The profile is compared by `hash`, which is its render subset, so a `note` edited in between is
+ * prose and not a drift (D1) - the same rule that keeps a comment from reseeding an edition. The
+ * weights, the engine's version and the hour are the machine's business and are not compared (D8).
+ */
+function checkEdition({ manifest, edition, profile, hashes, stamp, state }) {
+  const where = `${RUNS_DIR}/${stamp}/${RUN_JSON}`;
+  const inputs = [
+    { file: edition.template.where, key: 'sha256', was: manifest.template.sha256, now: hashes.template },
+    { file: edition.grid.where, key: 'sha256', was: manifest.vars.sha256, now: hashes.vars },
+    { file: `${PROFILES_DIR}/${profile.name}.json`, key: 'hash', was: manifest.profile?.hash, now: profile.hash },
+    { file: manifest.graph.file, key: 'sha256', was: manifest.graph.sha256, now: hashes.graph },
+  ];
+  for (const input of inputs) {
+    if (input.was === input.now) continue;
+    throw new PlanError(
+      `${input.file} changed since ${where} was written (${input.key} ${short(input.was)} -> ${short(input.now)}) - ` +
+        'a resume finishes the edition the log began, so an edited input is a new run',
+    );
+  }
+  if (state.counts.planned !== edition.steps.length) {
+    throw new PlanError(
+      `${where} plans ${state.counts.planned} steps and ${edition.template.where} x ${edition.grid.where} holds ${edition.steps.length} - ` +
+        'the log and the edition disagree, and a resume does not guess which of them to render',
+    );
+  }
+}
+
+/**
+ * `resume` finishes the edition a run began. It reads the fold and renders exactly the steps the log
+ * does not call done - not what is on disk, and not a prefix: an image is written before the event
+ * that claims it, so a step the log calls done has a PNG beside it, and a kill can leave at worst a
+ * step the fold calls underway.
+ *
+ * It is not a second `run`. The log is the plan, `run.json` is the inputs, and nothing this verb
+ * chooses may move either: `plan` is re-run from the two files the manifest names, and the four
+ * hashes it comes back with have to be the four the manifest recorded. That is what keeps the seeds
+ * - a resumed step is rendered at the seed its sidecar will say, not at a second draw that happens
+ * to look the same today.
+ *
+ * The order is deliberate: every refusal happens before the engine is asked anything, and the engine
+ * is asked before `run.resume` is appended, so a resume that cannot happen leaves the log exactly as
+ * the run left it.
+ */
+export async function resume(options = {}) {
+  const {
+    root = process.cwd(),
+    config = null,
+    engine = null,
+    fetch = globalThis.fetch,
+    clock = realClock(),
+    run: given = '',
+    pollMs = POLL_MS,
+    waitMs = WAIT_MS,
+  } = options;
+
+  if (engine === null || typeof engine.submit !== 'function' || typeof engine.history !== 'function') {
+    throw new Error('a resume needs an engine with submit and history: resume({ engine })');
+  }
+
+  const settings = config ?? readConfig(root);
+  const stamp = chooseStamp(root, given, 'resume has nothing to finish');
+  const where = `${RUNS_DIR}/${stamp}/${EVENTS_FILE}`;
+
+  const read = readEvents(eventsPath(root, stamp), { where });
+  const state = fold(read.events, emptyState(read.warnings));
+  const manifest = readManifest(root, stamp);
+
+  const edition = plan({
+    root,
+    config: settings,
+    template: stemOfFile(manifest.template.file, '.md'),
+    vars: stemOfFile(manifest.vars.file, '.csv'),
+  });
+  const profile = edition.profile;
+  const loaded = graphFor(root, profile);
+  const hashes = {
+    template: sha256(readFileSync(edition.template.file)),
+    vars: sha256(readFileSync(edition.grid.file)),
+    graph: sha256(readFileSync(loaded.file, 'utf8')),
+  };
+  checkEdition({ manifest, edition, profile, hashes, stamp, state });
+
+  // A step the log calls skipped is a decision and not a hole: re-rendering it would be this verb
+  // overriding a record it was given.
+  const remaining = edition.steps.filter((step) => {
+    const status = state.steps[step.step]?.status;
+    return status !== 'done' && status !== 'skipped';
+  });
+  if (remaining.length === 0) {
+    throw new PlanError(
+      `${where} calls ${state.counts.done} of ${state.counts.planned} steps done and ${state.counts.skipped} skipped - ` +
+        'there is nothing to resume, and a verb that rendered nothing is the empty pass this project does not print',
+    );
+  }
+
+  const lines = [];
+  lines.push(...inertWarnings(loaded, profile, manifest.graph.file));
+
+  // The question `run` asks before its first image, asked before this verb changes anything: a resume
+  // on a machine with no engine stops at exit 2 with the log untouched. The answer is also the one
+  // sentence the manifest cannot supply - the version is recorded once, and a run finished on another
+  // engine keeps the seeds and not the pixels (D8).
+  const stats = await engine.stats();
+  const version = String(stats?.version ?? '');
+  const recorded = String(manifest.engine?.version ?? '');
+  if (recorded !== '' && version !== '' && version !== recorded) {
+    lines.push(
+      `warn  the engine is ${version} and runs/${stamp}/${RUN_JSON} says ${recorded} - ` +
+        'the seeds are held and the pixels are not (D8)',
+    );
+  }
+
+  // `seq` continues the log instead of starting a second one, and a torn last line is terminated
+  // before the first append: both are the journal's, because both are about this one file.
+  const journal = openJournal({ file: eventsPath(root, stamp), clock, seq: state.nextSeq });
+  const context = contextFor({
+    root,
+    stamp,
+    manifest,
+    edition,
+    profile,
+    loaded,
+    clock,
+    engine,
+    fetch,
+    journal,
+    pollMs,
+    waitMs,
+  });
+
+  let failure = null;
+  try {
+    journal.append({ type: 'run.resume', stamp, remaining: remaining.length });
+    for (const step of remaining) await renderStep(context, step);
+    // The edition is whole again, so the log says it ended: a run that stopped on a failure had no
+    // end time, and a report that kept saying `running` after this verb finished it would be wrong.
+    journal.append({ type: 'run.end' });
+  } catch (error) {
+    failure = error;
+  } finally {
+    journal.close();
+  }
+
+  let finished = null;
+  try {
+    finished = finish({ root, stamp, manifest, clock });
+  } catch (error) {
+    if (failure === null) throw error;
+  }
+  if (failure !== null) throw failure;
+
+  if (lines.length > 0) lines.push('');
+  lines.push(...finished.report.lines);
+
+  return {
+    code: finished.counts.failed === 0 ? 0 : 1,
+    lines,
+    stamp,
     manifest: finished.manifest,
     state: finished.report.state,
   };

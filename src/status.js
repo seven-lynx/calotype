@@ -47,16 +47,18 @@ function stamps(root) {
  *
  * A flag names a stamp by its whole name: a path is refused, because `..` is how a verb reads a
  * directory nobody in this project wrote.
+ *
+ * `resume` picks its run with this function too, and passes the clause a project with no runs ends
+ * on: two ways of answering "which run" would be two answers, and the second one would be the kind
+ * of difference nobody notices until a resume finished the wrong edition.
  */
-function chooseStamp(root, given) {
+export function chooseStamp(root, given, nothing = 'there is nothing to report yet') {
   const known = stamps(root);
   const name = String(given ?? '').trim();
 
   if (name === '') {
     if (known.length === 0) {
-      throw new PlanError(
-        `no runs in ${RUNS_DIR}/ - a run writes one under its stamp, and there is nothing to report yet`,
-      );
+      throw new PlanError(`no runs in ${RUNS_DIR}/ - a run writes one under its stamp, and ${nothing}`);
     }
     return known[known.length - 1];
   }
