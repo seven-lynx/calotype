@@ -85,6 +85,7 @@ test('every row is one chat call, with the model and the sentence the grid made'
   assert.equal(fake.calls[0].body.messages.at(-1).content, 'a matte black tumbler on an oak desk');
   assert.equal(fake.calls[1].body.messages.at(-1).content, 'a steel kettle on a slate counter');
   assert.match(fake.calls[0].body.messages[0].content, /never write "no"/, 'the instruction is not the system message');
+});
 
 test('a second grid writes a second page and leaves the first one alone', async (t) => {
   const root = project({ 'vars/second.csv': SECOND });
@@ -128,8 +129,6 @@ test('a second expand of the same pair rewrites the page and leaves no temp file
 
   assert.deepEqual(readdirSync(path.join(root, 'prompts')), ['smoke--grid.md'], 'a write left a temp file behind');
   assert.match(read(root, 'prompts/smoke--grid.md'), /Sentence number 3\./, 'the page was not rewritten');
-});
-
 });
 
 test('a sidecar that is not there exits 2 and writes no page', async (t) => {
