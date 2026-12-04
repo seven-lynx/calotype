@@ -203,7 +203,9 @@ report `calotype status` prints.
   `calotype resume` renders the rest. A second SIGINT aborts (`run.abort`, code 4). A file named
   `.pause` in the run's own directory does the same from outside the process, because a second process
   cannot signal a running render on Windows: there is no `pause` verb, and the sentinel is the only
-  handle from outside.
+  handle from outside. A stop that arrives while the last image renders is no stop at all: the edition
+  is rendered, so the log ends on `run.end`, no `stop` line is printed, and the code is what the counts
+  earned - there is nothing left for a `resume` to render.
 - Exits 0 (finished, or paused), 1 (a step failed and the edition has a hole), 2 (the engine is not
   there - it is asked before the directory is created, so a run that cannot happen leaves nothing
   behind), 3 (the plan is wrong), 4 (aborted, or out of budget: the log is whole and a `resume`
@@ -230,7 +232,8 @@ step is rendered at the seed its sidecar will say rather than at a second draw.
   SIGINT aborts (`run.abort`, code 4). A `.pause` file written while a resume runs is answered at the
   same boundary, because a second process cannot signal a render on Windows either. The listener is
   installed for the length of the verb and removed before it returns, so Ctrl-C still kills the
-  process once the verb is over.
+  process once the verb is over. A stop that lands while the last remaining image renders is discarded
+  the way `run` discards it: the log ends on `run.end`, and the code is what the counts earned.
 - Exits 0 (finished, or paused), 1 (a step failed), 2 (the engine is not there - it is asked before
   `run.resume` is appended, so a resume that cannot happen leaves the log as the run left it), 3
   (nothing to resume; an input changed since the manifest was written; a manifest that is missing, is

@@ -493,6 +493,57 @@ test('a .pause written during a resume stops it at the next boundary, from outsi
   assert.ok(out.some((line) => line.includes('paused on the .pause file')), JSON.stringify(out));
 });
 
+// The last image is the one boundary that is not a stop. Both loops ask `control.pending` after every
+// image and the last one included, so a Ctrl-C there appended a `run.pause` to a log whose every step
+// was `done`: `resume` of that log is the exit-3 empty pass, so the run said `paused` with no verb
+// that would finish it. The edition ended, whatever the finger was doing, so the stop is discarded
+// and the `run.end` closes the log instead.
+
+test('one SIGINT during the last image of a run ends the edition instead of pausing it', async (t) => {
+  const root = await project(t);
+  const signals = new EventEmitter();
+  const engine = scriptedEngine({ onStep: (step) => step === 5 && signals.emit('SIGINT') });
+
+  const { code, out } = await render(root, ['run', '--vars', 'five'], { signals, engine });
+  const stamp = onlyStamp(root);
+  const read = log(root, stamp);
+
+  assert.equal(code, 0, 'the counts earned 0: five images landed and none failed');
+  assert.equal(shots(root, stamp).images.length, 5, 'the last image was rendered, not abandoned');
+  assert.equal(shots(root, stamp).sidecars.length, 5);
+  assert.equal(read.events.filter((event) => event.type === 'run.pause').length, 0, 'nothing was paused');
+  assert.equal(read.events.filter((event) => event.type === 'run.abort').length, 0);
+  assert.equal(read.events.filter((event) => event.type === 'run.end').length, 1, 'the log ended');
+  assert.equal(read.status, 'done', 'not `paused`, so the verb this run needs is not another one');
+  assert.equal(
+    out.some((line) => line.startsWith('stop')),
+    false,
+    `a stop line would name a resume that refuses: ${JSON.stringify(out)}`,
+  );
+  assert.equal(typeof manifest(root, stamp).endedAt, 'string', 'the end the run was not kept from writing');
+});
+
+test("one SIGINT during a resume's last remaining image ends the log instead of pausing it", async (t) => {
+  const root = await project(t);
+  const stamp = await pausedAtTwo(root);
+
+  const signals = new EventEmitter();
+  const engine = scriptedEngine({ onStep: (step) => step === 3 && signals.emit('SIGINT') });
+  const { code, out } = await render(root, ['resume'], { signals, engine });
+  const read = log(root, stamp);
+
+  assert.equal(code, 0);
+  assert.equal(shots(root, stamp).images.length, 5, 'the three this resume owed are three images');
+  assert.equal(
+    read.events.filter((event) => event.type === 'run.pause').length,
+    1,
+    'the only pause in the log is the run that began it: this verb paused nothing',
+  );
+  assert.equal(read.events.filter((event) => event.type === 'run.end').length, 1, 'the resume wrote the end');
+  assert.equal(read.status, 'done', 'the log is whole, so the next `resume` has nothing to refuse with');
+  assert.equal(out.some((line) => line.startsWith('stop')), false, JSON.stringify(out));
+});
+
 test('a 1-minute budget on a 5-minute edition renders 2 images and exits 4', async (t) => {
   const root = await project(t);
   const { code, out } = await render(root, ['run', '--vars', 'five', '--max-minutes', '1'], costing());

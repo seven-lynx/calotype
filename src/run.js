@@ -580,11 +580,16 @@ export async function run(options = {}) {
       }
       // Between two images and never inside one: a pause that abandoned the image in flight would
       // leave a `step.start` with no answer, which is the shape of a kill and not of a stop.
-      const stop = control.pending(clock.now());
+      //
+      // There is no boundary after the last image - the prefix asked for is rendered, whatever the
+      // finger was doing - so a stop arriving there is discarded and the `run.end` below closes the
+      // log (18/01). A `run.pause` there would name a `resume` that can only be the exit-3 empty pass.
+      const landed = index + 1;
+      const stop = landed === renderable.length ? null : control.pending(clock.now());
       if (stop !== null) {
         // `after` is the ordinal the log names; the line counts images, so it gets `landed` as well -
         // a step this run skipped is not one of them.
-        stopped = { ...stop, after: step.step, landed: index + 1 };
+        stopped = { ...stop, after: step.step, landed };
         break;
       }
     }
@@ -863,9 +868,14 @@ export async function resume(options = {}) {
       // Between two images and never inside one, `run`'s own boundary: the image in flight lands, and
       // what the log ends on is a stop this verb wrote. `after` counts the images this resume rendered
       // rather than the edition's ordinal, so the log and the `stop` line carry one number.
-      const stop = control.pending(clock.now());
+      //
+      // The last remaining image is the one boundary that is not a stop: the edition is whole again
+      // whatever the finger was doing, so a stop there is discarded and the `run.end` below closes
+      // the log (18/01) - a `run.pause` would name a `resume` that can only be the empty pass.
+      const rendered = index + 1;
+      const stop = rendered === remaining.length ? null : control.pending(clock.now());
       if (stop !== null) {
-        stopped = { ...stop, after: index + 1 };
+        stopped = { ...stop, after: rendered };
         break;
       }
     }

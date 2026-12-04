@@ -167,8 +167,9 @@ re-reads the template, the grid, the profile and the graph, refusing if any of t
 moved since the manifest was written.
 
 Ctrl-C during `run` pauses instead of killing: the image in flight is finished, the log ends on
-`run.pause`, and the same `resume` finishes the edition. A file named `.pause` in the run's own
-directory does the same from outside the process.
+`run.pause`, and the same `resume` finishes the edition - unless the image in flight was the last one,
+because an edition that is rendered is not paused and its log ends on `run.end`. A file named `.pause`
+in the run's own directory does the same from outside the process.
 
 ## 5. The spreadsheet, the copy, and the check
 
