@@ -20,11 +20,11 @@ import { emptyState, fold } from '../src/state.js';
 import { PROFILE, fastClock, makeRoot, read, remove, write } from './tree.js';
 
 /** The seeds and prompts `init`'s own template and grid resolve to, pinned by `test/plan.test.js`. */
-const FIRST_SEED = 665593907688707;
-const SECOND_SEED = 3760414491458818;
+const FIRST_SEED = 752788257012442;
+const SECOND_SEED = 2303586621784840;
 const FIRST_PROMPT = 'a matte black coffee tumbler on a weathered oak desk, soft window light, 35mm film, no text overlays';
-const FIRST_IMAGE = '0001__a-matte-black-coffee-tumbler__s665593907688707';
-const SECOND_IMAGE = '0002__a-cream-knit-sweater__s3760414491458818';
+const FIRST_IMAGE = '0001__a-matte-black-coffee-tumbler__s752788257012442';
+const SECOND_IMAGE = '0002__a-cream-knit-sweater__s2303586621784840';
 
 function capture() {
   const out = [];
@@ -141,14 +141,8 @@ test('the init edition renders two images and two sidecars, and the manifest cou
 
   const stamp = onlyStamp(root);
   const landed = shots(root, stamp);
-  assert.deepEqual(landed.images, [
-    '0001__a-matte-black-coffee-tumbler__s665593907688707.png',
-    '0002__a-cream-knit-sweater__s3760414491458818.png',
-  ]);
-  assert.deepEqual(landed.sidecars, [
-    '0001__a-matte-black-coffee-tumbler__s665593907688707.json',
-    '0002__a-cream-knit-sweater__s3760414491458818.json',
-  ]);
+  assert.deepEqual(landed.images, [`${FIRST_IMAGE}.png`, `${SECOND_IMAGE}.png`]);
+  assert.deepEqual(landed.sidecars, [`${FIRST_IMAGE}.json`, `${SECOND_IMAGE}.json`]);
 
   const { manifest, state } = manifestAndState(root, stamp);
   assert.deepEqual(manifest.counts, { planned: 2, done: 2, failed: 0, skipped: 0 });
@@ -179,7 +173,7 @@ test('the sidecar beside an image is the record of that image, and its sha256 is
   const root = await project(t);
   await render(root, ['run', '--limit', '1']);
   const stamp = onlyStamp(root);
-  const name = '0001__a-matte-black-coffee-tumbler__s665593907688707';
+  const name = FIRST_IMAGE;
   const sidecar = JSON.parse(readFileSync(path.join(imagesDir(root, stamp), `${name}.json`), 'utf8'));
   const bytes = readFileSync(path.join(imagesDir(root, stamp), `${name}.png`));
 
@@ -211,7 +205,7 @@ test('the graph is submitted filled: the prompt, the seed, the size and the prof
   assert.equal(graph.latent.inputs.height, 1024);
   assert.equal(graph.guider.inputs.cfg, 1);
   assert.equal(graph.select.inputs.sampler_name, 'euler');
-  assert.equal(graph.unet.inputs.unet_name, 'flux2-klein-4b-fp8.safetensors');
+  assert.equal(graph.unet.inputs.unet_name, 'flux-2-klein-4b-fp8.safetensors');
   assert.equal(graph.vae.inputs.vae_name, 'flux2-vae.safetensors');
 
   // Two steps are two prompts: the loaded file is read once and filled per step, not submitted as is.

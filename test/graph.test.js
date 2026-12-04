@@ -314,7 +314,7 @@ test('init writes the graph its profile names, and that graph fills from the pro
     cfg: profile.cfg,
     sampler: profile.sampler,
   });
-  assert.equal(filled.unet.inputs.unet_name, 'flux2-klein-4b-fp8.safetensors');
+  assert.equal(filled.unet.inputs.unet_name, 'flux-2-klein-4b-fp8.safetensors');
   assert.equal(filled.schedule.inputs.steps, 4);
   assert.equal(filled.latent.inputs.width, 1024);
   assert.equal(filled.positive.inputs.text, 'a cup on a desk');
