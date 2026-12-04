@@ -19,6 +19,7 @@ Headings are [Keep a Changelog](https://keepachangelog.com/1.1.0/) 1.1.0, and ve
 
 ### Added
 
+- record `--skip N[,N]` in a run's log, because `step.skip` was folded, printed and honoured with nothing in the tree that appended one: `0 skipped` was a count no log could move, and a step the operator had decided against came back at every `resume`. The events are appended before the first image, in step order, so the decision reads where it was made; a skip past the edition is exit 3 naming the count, and one that leaves nothing to render is the empty pass `--limit 0` already refuses.
 - print a `step` line per image while `run` renders, because a six-image edition printed nothing for 239.6 s and a hung render looked like a working one; the line carries the `ms` the step's own event records, so the screen and `events.jsonl` are one measurement.
 
 ### Changed

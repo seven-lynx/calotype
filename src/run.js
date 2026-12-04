@@ -100,6 +100,34 @@ function budgetOf(raw) {
   return { minutes, limitMs: minutes * 60 * 1000 };
 }
 
+/**
+ * `--skip 2,4` records those steps as a decision instead of rendering them. It arrives as text and is
+ * read here rather than trusted, the way `--limit` is: a skip is an ordinal the fold can name, so one
+ * outside the edition is a decision about a step the edition has not got. A comma list and not a
+ * repeated flag, because `parseArgs` keeps the last writing of one.
+ */
+function skipOf(raw, total) {
+  const text = String(raw ?? '').trim();
+  if (text === '') return [];
+  const steps = new Set();
+  for (const part of text.split(',')) {
+    const name = part.trim();
+    if (!/^\d+$/.test(name) || !Number.isSafeInteger(Number(name)) || Number(name) < 1) {
+      throw new PlanError(
+        `--skip is ${JSON.stringify(raw)}, and a skip names ordinals - whole numbers from 1 up, separated by commas, or no flag at all`,
+      );
+    }
+    const step = Number(name);
+    if (step > total) {
+      throw new PlanError(
+        `--skip ${text} names step ${step}, and ${total} steps is the whole edition - a skip is a decision the log reads back, so it has to name one of them`,
+      );
+    }
+    steps.add(step);
+  }
+  return [...steps].sort((left, right) => left - right);
+}
+
 /** A file's sha256, in pieces, because the weights are gigabytes and the manifest is not. */
 function digestOf(file) {
   const hash = createHash('sha256');
@@ -405,6 +433,7 @@ export async function run(options = {}) {
     vars = '',
     limit = '',
     maxMinutes = '',
+    skip = '',
     pollMs = POLL_MS,
     waitMs = WAIT_MS,
     signals = process,
@@ -442,6 +471,19 @@ export async function run(options = {}) {
   // about the command line, and a run that called `/system_stats` first would have reported on a
   // machine as well as on the flag.
   const budget = budgetOf(maxMinutes);
+
+  // A skip is read with the other two, and for the same reason: an ordinal the edition has not got
+  // is a question about the command line, and a run that asked the engine first would have reported
+  // on a machine as well as on the flag. What is left is what the loop renders, and it has to hold
+  // something - `--limit 0` is refused for the same reason, and a skip that swallowed the prefix
+  // would be that empty pass arriving through another flag.
+  const skipped = skipOf(skip, total);
+  const renderable = edition.steps.slice(0, prefix).filter((step) => !skipped.includes(step.step));
+  if (renderable.length === 0) {
+    throw new PlanError(
+      `--skip ${String(skip).trim()} leaves 0 of ${prefix} steps to render - a run that renders nothing is the empty pass this project does not print, and a resume of it would have nothing to finish either`,
+    );
+  }
 
   // The engine is read before anything lands on disk: a run that cannot ask `/system_stats` has no
   // version to record and no card to render on, so it leaves no directory to explain away later.
@@ -524,7 +566,10 @@ export async function run(options = {}) {
   let stopped = null;
   try {
     journal.append({ type: 'run.start', stamp, planned: total });
-    for (const step of edition.steps.slice(0, prefix)) {
+    // Before the loop and in step order, because the log is read back as a sequence: a skip written
+    // after the render would read as a decision made after the fact.
+    for (const step of skipped) journal.append({ type: 'step.skip', step });
+    for (const [index, step] of renderable.entries()) {
       const outcome = await renderStep(context, step);
       // The line belongs to the image that just landed, and it goes here rather than inside
       // `renderStep`, because `resume` runs that function too: a resumed edition still prints
@@ -537,7 +582,9 @@ export async function run(options = {}) {
       // leave a `step.start` with no answer, which is the shape of a kill and not of a stop.
       const stop = control.pending(clock.now());
       if (stop !== null) {
-        stopped = { ...stop, after: step.step };
+        // `after` is the ordinal the log names; the line counts images, so it gets `landed` as well -
+        // a step this run skipped is not one of them.
+        stopped = { ...stop, after: step.step, landed: index + 1 };
         break;
       }
     }
@@ -574,7 +621,7 @@ export async function run(options = {}) {
   }
   if (failure !== null) throw failure;
 
-  if (stopped !== null) lines.push(stopLine(stopped, prefix));
+  if (stopped !== null) lines.push(stopLine({ ...stopped, after: stopped.landed }, renderable.length));
   // A blank line above the report either way: after the warnings this verb collected, or after the
   // step lines it has already said - the report is a block, and `run` and `calotype status` are one
   // implementation of it.

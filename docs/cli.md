@@ -175,7 +175,7 @@ and changes no status, and `calotype verify` is still the verb that compares byt
 ## calotype run
 
 ```powershell
-calotype run [--template NAME] [--vars NAME] [--limit N] [--max-minutes N]
+calotype run [--template NAME] [--vars NAME] [--limit N] [--max-minutes N] [--skip N[,N]]
 ```
 
 The edition, one image at a time. It prices the edition exactly as `plan` does, reads the engine
@@ -193,6 +193,11 @@ report `calotype status` prints.
 - `--limit N` - render a prefix of the edition. A whole number from 1 up; more than the edition holds
   warns and renders all of it.
 - `--max-minutes N` - stop at the first image boundary past the budget. Whole minutes from 1 up.
+- `--skip N[,N]` - record those ordinals as steps you have decided against. The `step.skip` events are
+  appended before the first image, so a step the log calls `skipped` is neither rendered by this run
+  nor left for `calotype resume`: it is its own count in `counts` and its own word in the `status`
+  step column. Whole ordinals from 1 up, inside the edition - a skip past it is exit 3 naming the
+  count - and a list that leaves nothing to render is the same empty pass `--limit 0` refuses.
 - `--template`, `--vars` - the same choice `plan` makes, from the same files.
 - One SIGINT finishes the image in flight and pauses: the log ends on `run.pause`, the code is 0, and
   `calotype resume` renders the rest. A second SIGINT aborts (`run.abort`, code 4). A file named

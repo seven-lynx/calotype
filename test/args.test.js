@@ -75,6 +75,19 @@ test('booleanNames is the global pair plus the flags the verb declares', () => {
   assert.deepEqual([...BOOLEANS].sort(), ['force', 'help', 'json', 'live', 'version']);
 });
 
+test('--skip is a flag of run, and resume is told whose it is', async (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  write(root, PROJECT);
+
+  assert.ok(VERB_FLAGS.run.values.includes('skip'), 'run does not declare --skip');
+  // `resume` finishes the edition a log already describes, and a skip is part of that description: a
+  // second flag for it would be one decision told twice, so the grammar refuses it by name.
+  const { streams, err } = capture();
+  assert.equal(await main(['resume', '--skip', '2'], streams, root, { engine: fakeEngine(), fetch: noFetch }), 3);
+  assert.match(err.join('\n'), /--skip is a flag of run, not of resume/);
+});
+
 test('coerceBooleans leaves a flag the verb does not read as text', () => {
   assert.deepEqual(coerceBooleans({ live: '0', force: '0', profile: 'heavy' }, booleanNames('doctor')), {
     live: false,

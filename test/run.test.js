@@ -300,6 +300,73 @@ test('--limit 0 and --limit two are refused before a run directory exists', asyn
   assert.equal(existsSync(runsDir(root)), false);
 });
 
+test('--skip records a decision instead of rendering the step, and the log says so first', async (t) => {
+  const root = await project(t);
+  const { code, out } = await render(root, ['run', '--skip', '2']);
+  assert.equal(code, 0);
+
+  const stamp = onlyStamp(root);
+  assert.deepEqual(shots(root, stamp).images, [`${FIRST_IMAGE}.png`]);
+  const { events } = readEvents(eventsPath(root, stamp));
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ['run.start', 'step.skip', 'step.start', 'step.submit', 'step.done', 'run.end'],
+  );
+  // The decision is the log's second line, appended before the loop: the log is read back as a
+  // sequence, and a skip written after the render would read as a decision made after the fact.
+  assert.equal(events[1].step, 2);
+  const { manifest, state } = manifestAndState(root, stamp);
+  assert.deepEqual(manifest.counts, { planned: 2, done: 1, failed: 0, skipped: 1 });
+  assert.equal(state.counts.pending, 0);
+  assert.match(out.join('\n'), /2 planned, 1 done, 0 failed, 1 skipped, 0 remaining/);
+  // The report is `status`'s, so a skipped step is a word in the step column and not a blank file.
+  assert.match(out.join('\n'), /^0002 {2}skipped$/m);
+});
+
+test('--skip refuses a word, an ordinal past the edition, and a list that leaves nothing', async (t) => {
+  const root = await project(t);
+  for (const value of ['0', 'abc', '2.5', '9']) {
+    const { code, err } = await render(root, ['run', '--skip', value]);
+    assert.equal(code, 3, value);
+    assert.match(err.join('\n'), /--skip/, value);
+  }
+  // A skip that swallowed the prefix is the empty pass `--limit 0` refuses, arriving through another
+  // flag: the run would exit 0 having written no image, and a resume of it would have nothing to do.
+  const empty = await render(root, ['run', '--skip', '1,2']);
+  assert.equal(empty.code, 3);
+  assert.match(empty.err.join('\n'), /leaves 0 of 2 steps to render/);
+  assert.equal(existsSync(runsDir(root)), false);
+});
+
+test('a skipped step is a decision a resume keeps, not a hole it fills', async (t) => {
+  const root = await project(t);
+  // A third row, and `--limit 2`, so the edition holds a step after the skipped one: a resume with
+  // nothing left refuses, which is its own test and not this one.
+  write(root, {
+    'vars/example.csv':
+      'product,surface\na matte black coffee tumbler,a weathered oak desk\na cream knit sweater,raw linen\na stoneware mug,a slate counter\n',
+  });
+
+  const first = await render(root, ['run', '--limit', '2', '--skip', '2']);
+  assert.equal(first.code, 0);
+
+  const stamp = onlyStamp(root);
+  assert.deepEqual(shots(root, stamp).images, [`${FIRST_IMAGE}.png`]);
+  const after = manifestAndState(root, stamp);
+  assert.equal(after.state.steps[2].status, 'skipped');
+  assert.equal(after.state.counts.pending, 1);
+
+  const second = await render(root, ['resume']);
+  assert.equal(second.code, 0);
+  // One submission, for the step that was left: the skipped step has no image at all, and the one the
+  // run already rendered is not drawn again.
+  assert.equal(second.engine.calls.submits.length, 1);
+  assert.deepEqual(shots(root, stamp).images.map((name) => name.slice(0, 4)), ['0001', '0003']);
+  const resumed = readEvents(eventsPath(root, stamp)).events.filter((event) => event.type === 'run.resume');
+  assert.equal(resumed.length, 1);
+  assert.equal(resumed[0].remaining, 1);
+});
+
 test('a step the engine refused is one image fewer, and the run exits 1 with the reason', async (t) => {
   const root = await project(t);
   const engine = scriptedEngine({ answer: (step) => (step === 2 ? 'failed' : 'done') });

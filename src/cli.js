@@ -51,6 +51,7 @@ usage
         [--vars NAME]                 (the same template and grid plan prices)
         [--limit N]                   a prefix of the edition - one row before the whole grid
         [--max-minutes N]             stop between images when the clock runs out: exit 4, resumable
+        [--skip N[,N]]                record those ordinals: neither rendered nor left for resume
   calotype resume [--run STAMP]       finish the steps a run's log does not call done
                                       (default: the newest run in runs/)
   calotype status [--run STAMP]       the fold of a run's log: what is done and what is left
@@ -218,6 +219,10 @@ export async function main(
         vars: typeof opts.vars === 'string' ? opts.vars : '',
         limit: typeof opts.limit === 'string' ? opts.limit : '',
         maxMinutes: typeof opts['max-minutes'] === 'string' ? opts['max-minutes'] : '',
+        // The steps the operator has decided against. `run` appends a `step.skip` for each before
+        // its first image, so the decision is in the log `resume` and `status` read - not a flag
+        // that a second verb would have to be told again.
+        skip: typeof opts.skip === 'string' ? opts.skip : '',
       });
       printLines(streams.out, result.lines);
       return result.code;

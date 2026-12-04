@@ -74,6 +74,13 @@ const HALF = [
  */
 const LIMITED = [...HALF, { type: 'run.end' }];
 
+/**
+ * The same edition after `run --skip 4`: a step the operator decided against, which is neither a
+ * pending step nor a `resume`'s work. The fold knows the word (`src/state.js:19`), the column prints
+ * it (`src/status.js:80`) and this is the log that shows the two agreeing.
+ */
+const SKIPPED = [...HALF, { type: 'step.skip', step: 4 }, { type: 'run.end' }];
+
 test('status on a half-finished run names the 3 remaining steps and exits 0', async (t) => {
   const root = logged(project(t), HALF);
   const { code, out, err, engine } = await report(root);
@@ -112,6 +119,24 @@ test('a run that ended over a half edition reads partial, in text and in --json'
   const document = JSON.parse((await report(other, ['status', '--json'])).out.join('\n'));
   assert.equal(document.status, 'partial');
   assert.equal(document.counts.pending, 3);
+});
+
+test('a skipped step is its own count and its own word in the step column', async (t) => {
+  const root = logged(project(t), SKIPPED);
+  const { code, out, err } = await report(root);
+
+  assert.equal(code, 0);
+  assert.deepEqual(err, []);
+  // Three rendered, one decided against, two still waiting: a skip is a decision, and a count that
+  // folded it into `pending` would send the operator to a `resume` the verb will not render.
+  assert.equal(out[1], 'status  partial');
+  assert.equal(out[2], 'counts  6 planned, 3 done, 0 failed, 1 skipped, 2 remaining');
+  assert.match(out.join('\n'), /^0004 {2}skipped$/m);
+
+  const other = logged(project(t), SKIPPED);
+  const document = JSON.parse((await report(other, ['status', '--json'])).out.join('\n'));
+  assert.deepEqual(document.counts, { planned: 6, done: 3, failed: 0, skipped: 1, underway: 0, pending: 2 });
+  assert.deepEqual(document.steps[3], { step: 4, status: 'skipped' });
 });
 
 test('a resumed run is one line under the same head, not a second report', async (t) => {
