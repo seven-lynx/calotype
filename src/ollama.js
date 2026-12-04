@@ -88,6 +88,19 @@ export function createOllama({
     },
 
     /**
+     * The tags the sidecar holds, from the route `ollama list` reads. `doctor` is the only caller:
+     * `expand` and `critic` name their model and let Ollama refuse, which is the right thing for a
+     * verb the operator asked for - but it left `doctor` printing `ok ollama` about a machine where
+     * neither named model existed, and the refusal landed three verbs later at exit 2. One more
+     * endpoint beside the first, so the two places this tool speaks HTTP stay in one module.
+     */
+    async models() {
+      const answer = await call('/api/tags');
+      const list = Array.isArray(answer?.models) ? answer.models : [];
+      return list.map((model) => String(model?.name ?? '')).filter((name) => name !== '');
+    },
+
+    /**
      * One turn, in Ollama's own field names, because a translation layer here would be a second
      * vocabulary for `messages`, `format` and `options` that 02 and 03 then have to learn.
      * `format` and `options` are only sent when the caller set them: a temperature nobody asked
