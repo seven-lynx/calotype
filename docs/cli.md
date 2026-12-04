@@ -260,7 +260,9 @@ step  status     file
 
 `status` prints one of seven words: `pending` before the log says the run started, `running`, `paused`,
 `aborted`, `failed`, and then `done` or `partial` - `done` when every planned step is done, `partial`
-when the run ended over an edition it did not finish, which is the log a `run --limit` leaves.
+when the run ended over an edition it did not finish, which is the log a `run --limit` leaves. A
+`paused` outranks that ending, because a `resume` that is stopped continues a log a `--limit` already
+closed: the pause is the state the next `resume` answers, and `partial` there would name no verb.
 
 A failed step also prints a `FAIL` line with the reason the engine recorded, and a damaged log prints
 `warn` lines: the final line torn by a kill is dropped with a warning, an earlier line that is not an

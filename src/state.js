@@ -171,17 +171,22 @@ function applyStep(state, event, status) {
  * even if a step failed first, a run with a failed step is failed even if it ended, and a paused run
  * that never ended is paused rather than done - a budget stop (08) leaves a log a `resume` can pick
  * up, and calling that finished is the lie this order refuses.
+ *
+ * `paused` sits above `closed` because the two arrive together: a `resume` that continues a `--limit`
+ * run appends `run.pause` to a log `run.end` already closed, and the pause is the state the next
+ * `resume` answers, so `partial` there would hide the one word that names a verb which finishes it.
+ * `partial` is the closed log no stop touched - still resumable, but nothing is waiting on an answer.
  */
 export function runStatus(state) {
   if (state.run.aborted) return 'aborted';
   if (stepList(state).some((step) => step.status === 'failed')) return 'failed';
+  if (state.run.paused) return 'paused';
   if (state.run.closed) {
     // `run.end` closes the run, and not the edition: `--limit` renders a prefix and leaves the rest to
     // a `resume`, so a closed run with steps still pending is `partial`. `done` here would sit above a
     // count that contradicts it, which is the pair `docs/guide.md` printed for a `--limit` run.
     return state.counts.pending > 0 ? 'partial' : 'done';
   }
-  if (state.run.paused) return 'paused';
   if (state.run.started) return 'running';
   return 'pending';
 }

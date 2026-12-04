@@ -130,6 +130,25 @@ test('an edition closed over pending steps is partial, not done', () => {
   assert.equal(limited.counts.pending, 4);
 });
 
+test('a pause over a log a --limit run closed is paused, not partial', () => {
+  // The shape #14 measured: `run --limit 2` closes the log, a `resume` opens it again and lands one
+  // step, then a SIGINT stops that resume. The run is closed and paused at once, and the pause is the
+  // state `resume` answers - so it is the word, and `partial` would hide the only verb that finishes it.
+  const stopped = fold([
+    { seq: 1, type: 'run.start', planned: 5 },
+    { seq: 2, type: 'step.done', step: 1 },
+    { seq: 3, type: 'step.done', step: 2 },
+    { seq: 4, type: 'run.end' },
+    { seq: 5, type: 'run.resume' },
+    { seq: 6, type: 'step.done', step: 3 },
+    { seq: 7, type: 'run.pause', reason: 'signal', after: 1 },
+  ]);
+  assert.equal(runStatus(stopped), 'paused', 'the pause is what `resume` is asked about');
+  assert.equal(stopped.run.closed, true);
+  assert.equal(stopped.run.paused, true);
+  assert.equal(stopped.counts.pending, 2);
+});
+
 test('an abort outranks a failure, which outranks an ending', () => {
   const failed = fold([
     { seq: 1, type: 'run.start', planned: 1 },
