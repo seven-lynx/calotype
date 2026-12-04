@@ -10,7 +10,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "hooks": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
     "fast-check": "^4.11.0"

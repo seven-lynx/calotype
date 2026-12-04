@@ -1,0 +1,25 @@
+#!/bin/sh
+# Every commit carries its own line in CHANGELOG.md: the file is the fold of this history, and a
+# commit that lands without one leaves the fold a lie no test can see from a single checkout - CI
+# clones one commit (`fetch-depth: 1`), so the suite can hold the page's shape and not its currency.
+#
+# The check reads what is staged, not what is dirty: a bullet left in the working tree rides the next
+# commit under somebody else's subject. What counts as a line is a staged bullet or a staged release
+# heading, which is what cutting a version adds. A merge is exempt, because the line it lands came
+# from the branch it merges and refusing it would refuse a history that already has one.
+#
+# `npm run hooks` arms this in a clone. `git commit --no-verify` is the deliberate way past it.
+if [ -f "$(git rev-parse --git-dir)/MERGE_HEAD" ]; then
+  exit 0
+fi
+if [ -z "$(git diff --cached --name-only)" ]; then
+  exit 0
+fi
+if git diff --cached -U0 -- CHANGELOG.md | grep -qE '^\+(- |## \[)'; then
+  exit 0
+fi
+echo "pre-commit: this commit adds no line to CHANGELOG.md." >&2
+echo "  one bullet under '## [Unreleased]': feat is Added, fix is Fixed, docs is Docs, test is Tests," >&2
+echo "  anything else is Changed. Stage it with the rest of the change, and commit again." >&2
+echo "  A merge commit is exempt; 'git commit --no-verify' is the deliberate way past." >&2
+exit 1

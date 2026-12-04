@@ -1,0 +1,92 @@
+# Changelog
+
+The fold of `git log`: one bullet per commit, under the heading the commit's own type names - `feat`
+is Added, `fix` is Fixed, `docs` is Docs, `test` is Tests, and anything else is Changed. Newest
+first, one line each, so a reader can hold a bullet against the commit it names.
+
+The line ships in the commit that makes the change. A line written then cites no sha, because the sha
+does not exist until the commit does; the fifty lines under `0.1.0` were folded from
+`git --no-pager log` on 2026-12-03, after the fact, and each cites the seven characters it was read
+from.
+
+`.githooks/pre-commit` refuses a commit that stages no new bullet, and `npm run hooks` arms that gate
+in a clone. `test/changelog.test.js` holds the shape and joins the newest dated section to the
+`version` in `package.json`, so a bump without a section is a red suite.
+
+Headings are [Keep a Changelog](https://keepachangelog.com/1.1.0/) 1.1.0, and versions are SemVer.
+
+## [Unreleased]
+
+### Docs
+
+- keep a changelog, one line per commit, so the history reads without git (backfilled from the fifty commits that built `0.1.0`).
+
+## [0.1.0] - 2026-12-03
+
+Not tagged and not published: `calotype --version` prints this, and the README says the npm release is
+not built. The fifty commits below are the ones that built it.
+
+### Added
+
+- critic reviews a finished edition with the vision model (ac0cd8c)
+- expand turns a grid row into a longer sentence (74e53b3)
+- one module speaks to the sidecar, and doctor asks it (36c9dd1)
+- export copies what the log calls done (b9d4121)
+- verify hashes the pixel against the sidecar (d09346b)
+- fold a run's log into run.csv, so an edition opens in a spreadsheet (b9e04eb)
+- print the GiB /free actually freed, so eject is a measurement and not a success line (79b28b9)
+- lint the sentence on the line it sits, so a negation is a warning before it is an image (1b5c372)
+- stop on the clock between images, so --max-minutes costs the edition and not the card (5a5c75e)
+- pause at an image boundary on SIGINT and abort on the second, so a stop costs the image in flight and not the edition (ac6cea9)
+- finish the steps a run log does not call done, so a kill costs the images it lost and not the edition (483b0f7)
+- submit the edition a step at a time, so the manifest counts what the log says and not what a counter hoped (bb5589a)
+- write the image beside its record, so a kill leaves a record and never an image (1179642)
+- load the graph a profile names and fill only what it declares, so a file missing FluxGuidance stops at exit 3 instead of at the engine (438b4f0)
+- print the fold as calotype status, so what is left is a question for the log (993d5cb)
+- read the log with its holes, so a torn line warns and an edited one is named (b09303d)
+- fold the log into one status, so a resume asks the record and not the directory (648e683)
+- append one event and flush it, so a kill can tear only the last line (551a32a)
+- price an edition from a template and a grid, so plan opens no socket (d6d6c5b)
+- name an image NNNN__slug__sSS, so a 60-character Windows name is decided before the render (11ab273)
+- derive the seed from the four parts a render reads, so a wording change is a new edition (82ddb92)
+- parse a grid as a documented CSV subset, so a short row stops at exit 3 (d5ffdd3)
+- parse a template as flat frontmatter and placeholders, so a nested key stops at exit 3 (2beb147)
+- scaffold calotype with the ComfyUI client and doctor (0cf6617)
+
+### Changed
+
+- init names the weights ComfyUI ships (ef4ccba)
+- one listing decides both what is printed and what is opened (f0a86da)
+
+### Fixed
+
+- name a profile by the file it lives in, so two profiles cannot share one (2809627)
+- prove prose inertness with 200 draws, so the resume property is not three examples (e1434ee)
+- hash only what a render reads, so a comment does not re-render the edition (1a35a00)
+- check the engine url doctor was given, so a LAN address says so (3d3b4b7)
+- keep the reason a prompt was refused, so a bad graph names its node (1ab0bac)
+- fold a history entry to its state, so a failed render is not a finished one (119b7c9)
+- map the exit code from the error type, so a crash is not a bad project (292a2a8)
+- name the error a plan error, so the layer is in the type and not in TypeError (3c6cf98)
+- read the version from package.json, and run the test files only (2672f3c)
+- refuse a flag the verb does not read, and name the one it meant (80f9caf)
+- read --live=true as a boolean, so the probe is not skipped (a8f03d5)
+
+### Docs
+
+- run the master checkout from the extraction root (cc5043e)
+- the guide quotes the run, not the code (bd49759)
+- the install block names a command the tree can run (48727ee)
+- the three verbs reach the pages and the help (1ad9e52)
+- put the resume bullet back in its own section, so the page ends on --version (c1d14c8)
+- name every flag the grammar reads in the help, so the surface is documented where it is met (ebaeb8c)
+- say what each verb does rather than what it does not, so the README is the claim it can keep (df972c1)
+- answer each failure under the exit code that sent you there, so the sentence is searchable (02f9aee)
+- document every verb on one page, so a verb is done when a stranger can read what it exits (6326084)
+- keep the plan out of the repository (c183d20)
+- land the plan, the evidence it rests on, and the install page (353a187)
+
+### Tests
+
+- assert the layout in segments, so the suite is green on a filesystem that is not this one (eaa29f7)
+- close the docs test where it ends, so its sections are tests and not cancelled subtests (97c12e0)

@@ -99,6 +99,9 @@ test('docs/cli.md documents no verb the grammar has not got', () => {
 test('no page names a verb the grammar has not got', () => {
   const pages = [
     ['README.md', file('README.md')],
+    // The changelog is a page that ships and names verbs, so it is read by the same rule: a bullet
+    // claiming `calotype pause` would be a command a reader tries and the tree answers with exit 2.
+    ['CHANGELOG.md', file('CHANGELOG.md')],
     ...readdirSync(DOCS)
       .filter((name) => name.endsWith('.md') && name !== 'plan.md')
       .map((name) => [`docs/${name}`, page(name)]),
