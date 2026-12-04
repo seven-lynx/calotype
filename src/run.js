@@ -571,9 +571,9 @@ export async function run(options = {}) {
     for (const step of skipped) journal.append({ type: 'step.skip', step });
     for (const [index, step] of renderable.entries()) {
       const outcome = await renderStep(context, step);
-      // The line belongs to the image that just landed, and it goes here rather than inside
-      // `renderStep`, because `resume` runs that function too: a resumed edition still prints
-      // nothing per image, which is the backlog line this step leaves.
+      // The line belongs to the image that just landed, and it is said here rather than inside
+      // `renderStep` because that function has no screen: `resume` runs it too, and it says the same
+      // line, at the same point, through the same helper (19/02).
       if (say !== null) {
         say(stepLine(outcome, step.step));
         spoke = true;
@@ -761,6 +761,10 @@ function checkEdition({ manifest, edition, profile, hashes, stamp, state }) {
  * interrupt: a SIGINT or a `.pause` file is read between two of the steps left, the image in flight
  * lands with its bytes and its event, and the log ends on a `run.pause` or a `run.abort` that the next
  * `resume` finishes. The codes are `run`'s (it is one rule and not two): a pause is 0, an abort is 4.
+ *
+ * What it says while it renders is `run`'s too, and for the same reason the codes are: the line per image
+ * is `stepLine`'s reading of `renderStep`'s answer, so a resumed edition that printed nothing per image
+ * was one implementation of the line with a second verb that never reached it (19/02).
  */
 export async function resume(options = {}) {
   const {
@@ -773,6 +777,7 @@ export async function resume(options = {}) {
     pollMs = POLL_MS,
     waitMs = WAIT_MS,
     signals = process,
+    say = null,
   } = options;
 
   if (engine === null || typeof engine.submit !== 'function' || typeof engine.history !== 'function') {
@@ -832,6 +837,17 @@ export async function resume(options = {}) {
     );
   }
 
+  // `run`'s drain, because it is one rule: the graph's findings and the engine's version go out in the
+  // order they were collected, above the first image, and only when there is a screen to say them to.
+  // A caller that handed in no `say` keeps them in `lines`, which is the answer this verb gave before
+  // it had a screen at all.
+  let spoke = false;
+  if (say !== null && lines.length > 0) {
+    for (const line of lines.splice(0)) say(line);
+    say('');
+    spoke = true;
+  }
+
   // `seq` continues the log instead of starting a second one, and a torn last line is terminated
   // before the first append: both are the journal's, because both are about this one file.
   const journal = openJournal({ file: eventsPath(root, stamp), clock, seq: state.nextSeq });
@@ -864,7 +880,13 @@ export async function resume(options = {}) {
     clearSentinel(pausePath(root, stamp), { where: `${RUNS_DIR}/${stamp}/${PAUSE_FILE}` });
     journal.append({ type: 'run.resume', stamp, remaining: remaining.length });
     for (const [index, step] of remaining.entries()) {
-      await renderStep(context, step);
+      const outcome = await renderStep(context, step);
+      // The step's ordinal and not this verb's count of images: the line names a file on disk, and the
+      // report under it writes the same four digits (the `stop` line below counts what this resume did).
+      if (say !== null) {
+        say(stepLine(outcome, step.step));
+        spoke = true;
+      }
       // Between two images and never inside one, `run`'s own boundary: the image in flight lands, and
       // what the log ends on is a stop this verb wrote. `after` counts the images this resume rendered
       // rather than the edition's ordinal, so the log and the `stop` line carry one number.
@@ -907,7 +929,9 @@ export async function resume(options = {}) {
   if (failure !== null) throw failure;
 
   if (stopped !== null) lines.push(stopLine(stopped, remaining.length));
-  if (lines.length > 0) lines.push('');
+  // The blank line that opens the report goes out whether the lines above it were said or returned: a
+  // resume that spoke its warnings and its step lines has an empty `lines` and still owes the gap.
+  if (lines.length > 0 || spoke) lines.push('');
   lines.push(...finished.report.lines);
 
   return {

@@ -120,6 +120,41 @@ test('Ollama present is reported with its version', async (t) => {
   assert.match(text(result), /^ok\s+ollama\s+0\.40\.13 at http:\/\/127\.0\.0\.1:11434$/m);
 });
 
+/** A sidecar that answers both routes the way the real one does, so the models line can be read. */
+function sidecar(models, { version = '0.40.13' } = {}) {
+  return async (url) => {
+    const body = String(url).endsWith('/api/version')
+      ? { version }
+      : { models: models.map((name) => ({ name, size: 1 })) };
+    return new Response(JSON.stringify(body), { status: 200 });
+  };
+}
+
+// The version proves the sidecar answers and says nothing about the two models `expand` and `critic`
+// name, so a machine holding neither reported `ok ollama` and then refused the next command at exit 2.
+test('the models expand and critic name are checked against what the sidecar holds', async (t) => {
+  const root = project(t);
+  const result = await doctor({
+    root, engine: fakeEngine(), live: true, fetch: sidecar(['qwen3:8b', 'qwen3-vl:8b']),
+  });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^ok\s+ollama\.models\s+qwen3:8b, qwen3-vl:8b$/m);
+});
+
+test('a model that is not pulled is named, and the code does not move for an optional sidecar', async (t) => {
+  const root = project(t);
+  const result = await doctor({ root, engine: fakeEngine(), live: true, fetch: sidecar(['qwen3:8b']) });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^warn\s+ollama\.models\s+not pulled: qwen3-vl:8b - ollama pull qwen3-vl:8b$/m);
+});
+
+test('a held latest tag satisfies the same base name, because it is one set of weights', async (t) => {
+  const root = project(t);
+  const result = await doctor({ root, engine: fakeEngine(), live: true, fetch: sidecar(['qwen3:latest', 'qwen3-vl:8b']) });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^ok\s+ollama\.models\s+qwen3:8b, qwen3-vl:8b$/m);
+});
+
 test('Ollama answering 500 is still a warning here: the verb that needs it is the one that exits 2', async (t) => {
   const root = project(t);
   const fetch = async () => new Response(JSON.stringify({ message: 'model not found' }), { status: 500 });

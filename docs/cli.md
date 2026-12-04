@@ -223,7 +223,10 @@ calotype resume [--run STAMP]
 Finishes the edition a run began, rendering only the steps the log does not call `done` or
 `skipped`. The log is the plan and `run.json` is the inputs: the template, the grid, the profile and
 the graph are re-read and their four hashes have to be the four the manifest recorded, so a resumed
-step is rendered at the seed its sidecar will say rather than at a second draw.
+step is rendered at the seed its sidecar will say rather than at a second draw. The output is `run`'s,
+because the line is one implementation: the warnings, then one `step` line per image as it lands - the
+edition's ordinal, `done` or `fail`, and the `ms` the event recorded - then a `stop` line if there was
+one, then the report `calotype status` prints.
 
 - `--run STAMP` - which run, by its whole directory name. With no flag it is the newest in `runs/`,
   because unlike a template there is one unambiguous answer.

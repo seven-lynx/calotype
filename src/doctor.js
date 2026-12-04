@@ -51,6 +51,42 @@ function format(checks) {
 }
 
 /**
+ * The two models `expand` and `critic` name, against the tags the sidecar holds. A `warn` and never
+ * a `FAIL`: the sidecar is optional and only a verb the operator asked for treats a named model as
+ * required, so a missing pull must not move the exit code (invariant 6). It is still a decision and
+ * not a `skip` - the sidecar answered, and the answer was that the model is not there.
+ *
+ * A held `latest` tag satisfies a wanted tag of the same base name, because `qwen3:latest` and
+ * `qwen3:8b` are one set of weights published under two names. The reverse does not hold: a wanted
+ * `latest` is satisfied by nothing else, since Ollama would pull a different set.
+ */
+function sameModel(held, want) {
+  if (held === want) return true;
+  const [heldBase, heldTag = 'latest'] = held.split(':');
+  const [wantBase] = want.split(':');
+  return heldBase === wantBase && heldTag === 'latest';
+}
+
+async function modelsCheck(ollama, settings) {
+  const wanted = [settings.textModel, settings.visionModel]
+    .map((name) => String(name ?? '').trim())
+    .filter((name) => name !== '');
+  if (wanted.length === 0) {
+    return ['skip', 'ollama.models', 'calotype.json names no textModel or visionModel'];
+  }
+  let held;
+  try {
+    held = await ollama.models();
+  } catch (error) {
+    return ['warn', 'ollama.models', `the tags route did not answer (${error.message})`];
+  }
+  const missing = wanted.filter((want) => !held.some((name) => sameModel(name, want)));
+  if (missing.length === 0) return ['ok', 'ollama.models', wanted.join(', ')];
+  const pull = missing.map((name) => `ollama pull ${name}`).join('; ');
+  return ['warn', 'ollama.models', `not pulled: ${missing.join(', ')} - ${pull}`];
+}
+
+/**
  * Exit codes: 0 nothing missing, 2 the environment is wrong (engine down, card too small,
  * disk full), 3 the plan is wrong (no profile, unparseable JSON, a licence that forbids the
  * work). A `warn` never moves the code: it is something to know, not something that stops.
@@ -149,6 +185,9 @@ export async function doctor(options = {}) {
     const ollama = createOllama({ baseUrl: ollamaUrl, fetch, timeoutMs: 1500 });
     try {
       add('ok', 'ollama', `${await ollama.version()} at ${ollamaUrl}`);
+      // The version proves the sidecar answers; it says nothing about the two models `expand` and
+      // `critic` will ask for, and that is the question the operator's next command puts to it.
+      add(...(await modelsCheck(ollama, settings.ollama ?? {})));
     } catch {
       add('warn', 'ollama', `not reachable at ${ollamaUrl} - optional, used for prompt expansion and review`);
     }
