@@ -704,6 +704,11 @@ function checkEdition({ manifest, edition, profile, hashes, stamp, state }) {
  * The order is deliberate: every refusal happens before the engine is asked anything, and the engine
  * is asked before `run.resume` is appended, so a resume that cannot happen leaves the log exactly as
  * the run left it.
+ *
+ * A stop is a boundary here too (D3), because the edition this verb finishes is one a signal can still
+ * interrupt: a SIGINT or a `.pause` file is read between two of the steps left, the image in flight
+ * lands with its bytes and its event, and the log ends on a `run.pause` or a `run.abort` that the next
+ * `resume` finishes. The codes are `run`'s (it is one rule and not two): a pause is 0, an abort is 4.
  */
 export async function resume(options = {}) {
   const {
@@ -715,6 +720,7 @@ export async function resume(options = {}) {
     run: given = '',
     pollMs = POLL_MS,
     waitMs = WAIT_MS,
+    signals = process,
   } = options;
 
   if (engine === null || typeof engine.submit !== 'function' || typeof engine.history !== 'function') {
@@ -792,19 +798,46 @@ export async function resume(options = {}) {
     waitMs,
   });
 
+  // The listener outlives no resume, and it is the control `run` builds and nothing else: without it a
+  // signal kills this process mid-image and leaves a `step.start` with no answer. No budget, because
+  // `resume` reads no `--max-minutes` (`src/args.js`): the clock that stopped the run is not a second
+  // wish the verb that finishes it is allowed to make.
+  const control = createControl({ signals, sentinel: pausePath(root, stamp) });
+
   let failure = null;
+  let stopped = null;
   try {
     // D3's file is the stop this verb answers, so it is read and removed here: a `.pause` left on
     // disk would stop the resume at its first boundary and no run would ever get past image one.
     clearSentinel(pausePath(root, stamp), { where: `${RUNS_DIR}/${stamp}/${PAUSE_FILE}` });
     journal.append({ type: 'run.resume', stamp, remaining: remaining.length });
-    for (const step of remaining) await renderStep(context, step);
+    for (const [index, step] of remaining.entries()) {
+      await renderStep(context, step);
+      // Between two images and never inside one, `run`'s own boundary: the image in flight lands, and
+      // what the log ends on is a stop this verb wrote. `after` counts the images this resume rendered
+      // rather than the edition's ordinal, so the log and the `stop` line carry one number.
+      const stop = control.pending(clock.now());
+      if (stop !== null) {
+        stopped = { ...stop, after: index + 1 };
+        break;
+      }
+    }
     // The edition is whole again, so the log says it ended: a run that stopped on a failure had no
     // end time, and a report that kept saying `running` after this verb finished it would be wrong.
-    journal.append({ type: 'run.end' });
+    // A stopped resume has not ended - its log is one the next `resume` finishes.
+    if (stopped === null) {
+      journal.append({ type: 'run.end' });
+    } else {
+      journal.append({
+        type: stopped.stop === ABORT ? 'run.abort' : 'run.pause',
+        reason: stopped.reason,
+        after: stopped.after,
+      });
+    }
   } catch (error) {
     failure = error;
   } finally {
+    control.dispose();
     journal.close();
   }
 
@@ -816,11 +849,15 @@ export async function resume(options = {}) {
   }
   if (failure !== null) throw failure;
 
+  if (stopped !== null) lines.push(stopLine(stopped, remaining.length));
   if (lines.length > 0) lines.push('');
   lines.push(...finished.report.lines);
 
   return {
-    code: finished.counts.failed === 0 ? 0 : 1,
+    // `run`'s rule, because it is one rule: a pause is a boundary the operator asked for and keeps the
+    // code the counts earn, while an abort means the log is unfinished on purpose and a script that
+    // cannot see the difference would treat a stop as a finish.
+    code: stopped !== null && stopped.stop !== PAUSE ? 4 : finished.counts.failed === 0 ? 0 : 1,
     lines,
     stamp,
     manifest: finished.manifest,

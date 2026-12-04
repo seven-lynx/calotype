@@ -220,12 +220,17 @@ step is rendered at the seed its sidecar will say rather than at a second draw.
 
 - `--run STAMP` - which run, by its whole directory name. With no flag it is the newest in `runs/`,
   because unlike a template there is one unambiguous answer.
-- Exits 0, 1 (a step failed), 2 (the engine is not there - it is asked before `run.resume` is
-  appended, so a resume that cannot happen leaves the log as the run left it), 3 (nothing to resume;
-  an input changed since the manifest was written; a manifest that is missing, is not JSON, or comes
-  from another build; a log that plans a different number of steps than the edition holds).
-- A `resume` installs no signal handler of its own, so Ctrl-C here is a kill. The log is still the
-  record: the steps it calls `done` stay done, and the one that was in flight is rendered again.
+- One SIGINT finishes the image in flight and pauses, exactly as it does in `run`: the log ends on
+  `run.pause` with `reason: signal`, the code is 0, and the next `resume` renders the rest. A second
+  SIGINT aborts (`run.abort`, code 4). A `.pause` file written while a resume runs is answered at the
+  same boundary, because a second process cannot signal a render on Windows either. The listener is
+  installed for the length of the verb and removed before it returns, so Ctrl-C still kills the
+  process once the verb is over.
+- Exits 0 (finished, or paused), 1 (a step failed), 2 (the engine is not there - it is asked before
+  `run.resume` is appended, so a resume that cannot happen leaves the log as the run left it), 3
+  (nothing to resume; an input changed since the manifest was written; a manifest that is missing, is
+  not JSON, or comes from another build; a log that plans a different number of steps than the edition
+  holds), 4 (aborted: the log is whole, and the next `resume` finishes it).
 - Writes into the same `runs/<stamp>/` the run opened. Never a second directory.
 
 ## calotype status

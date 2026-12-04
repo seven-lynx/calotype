@@ -30,6 +30,7 @@ Headings are [Keep a Changelog](https://keepachangelog.com/1.1.0/) 1.1.0, and ve
 ### Fixed
 
 - re-pin the seeds `plan` prints and `run` submits to the weights `init` now writes, because `14-live/01-names` moved two render keys: the suite reads 389 pass and 0 fail where it read 382 and 7.
+- a Ctrl-C during `resume` now finishes the image in flight and pauses instead of killing the verb: the resume owns the same `createControl` `run` does (`signals` is forwarded by `main`), asks it between the steps left, appends `run.pause`/`run.abort` instead of a `run.end` it did not earn, and disposes the listener in its `finally`, so the process still dies on Ctrl-C afterwards. The codes are `run`'s - a pause is 0, an abort is 4 - and a `stop` line names the remainder it was rendering.
 - warn against the card's free memory as well as its total, so a profile that outgrows what is left of it is caught before the driver streams the rest from RAM.
 - call a `--limit` run `partial` rather than `done`, because `run.end` closes the run and not the edition: `docs/guide.md` printed `status  done` above `2 remaining`, and `docs/cli.md` documented a `status  ended` the fold has no word for.
 

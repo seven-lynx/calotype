@@ -190,6 +190,16 @@ function once(events, type) {
   return matching[0];
 }
 
+/**
+ * The last event of a type: a run that paused and a resume that paused again hold two `run.pause`
+ * lines in one log, and the one that matters is the line the last verb wrote.
+ */
+function last(events, type) {
+  const matching = events.filter((event) => event.type === type);
+  assert.ok(matching.length > 0, `a ${type} was appended`);
+  return matching[matching.length - 1];
+}
+
 test('one SIGINT during image 2 of 5 leaves 2 images, a run.pause event, and exit 0', async (t) => {
   const root = await project(t);
   const signals = new EventEmitter();
@@ -355,6 +365,132 @@ test('resume consumes the .pause it answers, so the pause does not stop the run 
   assert.equal(existsSync(pausePath(root, stamp)), false, 'the verb that answers a stop clears the file');
   assert.equal(shots(root, stamp).images.length, 5);
   assert.equal(read.status, 'done');
+});
+
+// A stop during a resume is the boundary `run` already answers, and the codes are the same ones: a
+// pause belongs to the operator and keeps the code the counts earn, an abort says the log is
+// unfinished on purpose. `pausedAtTwo` is the state a resume begins in - two images on disk, a
+// `run.pause` in the log, and three steps left - so "2 of 3" is a sentence about a verb with
+// somewhere to go.
+
+/** Five rows, paused inside image 2: the state a resume picks up, and the stamp it finishes. */
+async function pausedAtTwo(root) {
+  const signals = new EventEmitter();
+  await render(root, ['run', '--vars', 'five'], {
+    signals,
+    engine: scriptedEngine({ onStep: (step) => step === 2 && signals.emit('SIGINT') }),
+  });
+  const stamp = onlyStamp(root);
+  assert.equal(shots(root, stamp).images.length, 2, 'the run paused where it was asked to');
+  return stamp;
+}
+
+test('one SIGINT during a resume lands the image in flight, appends run.pause, and exits 0', async (t) => {
+  const root = await project(t);
+  const stamp = await pausedAtTwo(root);
+
+  const signals = new EventEmitter();
+  const engine = scriptedEngine({ onStep: (step) => step === 2 && signals.emit('SIGINT') });
+  const { code, out } = await render(root, ['resume'], { signals, engine });
+  const read = log(root, stamp);
+
+  assert.equal(code, 0, 'a pause is not a failure and not a budget stop here either');
+  assert.equal(shots(root, stamp).images.length, 4, 'the image in flight landed, and the last one waited');
+  assert.equal(shots(root, stamp).sidecars.length, 4);
+
+  const pause = last(read.events, 'run.pause');
+  assert.equal(pause.reason, 'signal');
+  assert.equal(pause.after, 2, 'the images this resume rendered, not the edition ordinal');
+  assert.equal(
+    read.events.filter((event) => event.type === 'run.end').length,
+    0,
+    'a paused resume has not ended',
+  );
+  assert.equal(read.status, 'paused');
+  assert.equal(read.state.run.resumes, 1);
+  assert.ok(
+    out.some((line) => line.includes('paused on SIGINT after 2 of 3 images')),
+    `the stop is printed against the remainder: ${JSON.stringify(out)}`,
+  );
+  assert.ok(out.some((line) => line.includes('calotype resume')), 'and so is the verb that finishes it');
+});
+
+test('the resume after a paused resume renders only the remainder, then ends the log', async (t) => {
+  const root = await project(t);
+  const stamp = await pausedAtTwo(root);
+  const second = new EventEmitter();
+  await render(root, ['resume'], {
+    signals: second,
+    engine: scriptedEngine({ onStep: (step) => step === 2 && second.emit('SIGINT') }),
+  });
+  assert.equal(shots(root, stamp).images.length, 4);
+
+  const engine = scriptedEngine();
+  const { code } = await render(root, ['resume'], { signals: new EventEmitter(), engine });
+  const read = log(root, stamp);
+  const done = read.events.filter((event) => event.type === 'step.done').map((event) => event.step);
+
+  assert.equal(code, 0);
+  assert.equal(engine.calls.submits.length, 1, 'one step was left, and one was submitted');
+  assert.equal(shots(root, stamp).images.length, 5);
+  assert.deepEqual(done, [1, 2, 3, 4, 5], 'no step was rendered twice');
+  assert.equal(read.events.filter((event) => event.type === 'run.end').length, 1, 'the third verb ended it');
+  assert.equal(read.state.run.resumes, 2);
+  assert.equal(read.status, 'done');
+});
+
+test('two SIGINTs during a resume append run.abort and exit 4', async (t) => {
+  const root = await project(t);
+  const stamp = await pausedAtTwo(root);
+
+  const signals = new EventEmitter();
+  const engine = scriptedEngine({
+    onStep: (step) => {
+      if (step !== 2) return;
+      signals.emit('SIGINT');
+      signals.emit('SIGINT');
+    },
+  });
+  const { code, out } = await render(root, ['resume'], { signals, engine });
+  const read = log(root, stamp);
+
+  assert.equal(code, 4, 'an abort is a stop: the edition is unfinished in the log');
+  assert.equal(shots(root, stamp).images.length, 4);
+  assert.equal(read.events.filter((event) => event.type === 'run.abort').length, 1);
+  assert.equal(last(read.events, 'run.abort').reason, 'signal');
+  assert.equal(read.status, 'aborted');
+  assert.ok(out.some((line) => line.includes('aborted on SIGINT after 2 of 3 images')), JSON.stringify(out));
+});
+
+test('a resume leaves no SIGINT listener behind, so Ctrl-C still kills the process', async (t) => {
+  const root = await project(t);
+  await pausedAtTwo(root);
+
+  const signals = new EventEmitter();
+  const { code } = await render(root, ['resume'], { signals });
+
+  assert.equal(code, 0);
+  assert.equal(signals.listenerCount('SIGINT'), 0, 'the verb removed what it installed');
+});
+
+test('a .pause written during a resume stops it at the next boundary, from outside the process', async (t) => {
+  const root = await project(t);
+  const stamp = await pausedAtTwo(root);
+
+  const engine = scriptedEngine({
+    onStep: (step) => {
+      if (step === 1) writeFileSync(pausePath(root, stamp), '', 'utf8');
+    },
+  });
+  const { code, out } = await render(root, ['resume'], { signals: new EventEmitter(), engine });
+  const read = log(root, stamp);
+
+  assert.equal(code, 0);
+  assert.equal(shots(root, stamp).images.length, 3, 'the image in flight landed, and two are still a resume');
+  const pause = last(read.events, 'run.pause');
+  assert.equal(pause.reason, 'sentinel');
+  assert.equal(pause.after, 1);
+  assert.ok(out.some((line) => line.includes('paused on the .pause file')), JSON.stringify(out));
 });
 
 test('a 1-minute budget on a 5-minute edition renders 2 images and exits 4', async (t) => {

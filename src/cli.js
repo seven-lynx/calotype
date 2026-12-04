@@ -226,7 +226,9 @@ export async function main(
     if (verb === 'resume') {
       // The log is the plan here: the template, the grid and the seeds come from `run.json`, and the
       // steps come from the fold. Both requests go through the same injected `fetch`, so a resume on
-      // a machine with no engine stops at exit 2 with the log exactly as the run left it.
+      // a machine with no engine stops at exit 2 with the log exactly as the run left it. `signals` is
+      // the same seam it is for `run`: a resume can still be stopped at an image boundary, and the
+      // listener that answers it belongs to the verb and not to this process.
       const config = readConfig(root);
       const fetch = deps.fetch ?? globalThis.fetch;
       const engine = deps.engine ?? createComfy({ baseUrl: config.engine.url, clock, fetch });
@@ -236,6 +238,7 @@ export async function main(
         engine,
         fetch,
         clock,
+        signals: deps.signals,
         run: typeof opts.run === 'string' ? opts.run : '',
       });
       printLines(streams.out, result.lines);

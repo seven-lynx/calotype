@@ -79,10 +79,10 @@ something (or a bug in this tool), and 4 is a stop you asked for. `docs/cli.md` 
 
 | Says | Why | Fix |
 |---|---|---|
-| `stop  paused on SIGINT after 2 of 6 images` | one Ctrl-C finishes the image in flight and appends `run.pause` | `calotype resume` renders the rest |
+| `stop  paused on SIGINT after 2 of 6 images` | one Ctrl-C finishes the image in flight and appends `run.pause`; `resume` answers the same signal the same way, and its count is the images that verb rendered | `calotype resume` renders the rest |
 | `stop  paused on the .pause file in the run's directory` | something outside the process asked for the same stop, from a host that cannot send it a signal | `calotype resume` renders the rest |
 | `stop  the 30-minute budget ran out after 4 of 6 images` | `--max-minutes` was read at an image boundary, and the log stayed whole | `calotype resume` renders the rest |
-| `stop  aborted on SIGINT after 4 of 6 images` | a second Ctrl-C means stop now, and the log is whole all the same | `calotype resume` renders the rest |
+| `stop  aborted on SIGINT after 4 of 6 images` | a second Ctrl-C means stop now - in `run` or in `resume` - and the log is whole all the same | `calotype resume` renders the rest |
 
 ## What to read next
 
