@@ -56,7 +56,10 @@ function weightFiles(profile) {
 /**
  * Apache-2.0, four steps, fits an 8 GiB card: the default has no licence arithmetic in it. No
  * `name` key: the profile is called `klein-4b-fp8` because that is what the file is called, and a
- * second copy of the name inside the file is a second thing to keep in step.
+ * second copy of the name inside the file is a second thing to keep in step. No `scheduler` key
+ * either, and that one was a defect: `graphs/flux2.json` declares no scheduler, so `run` printed
+ * `warn klein-4b-fp8.scheduler is "simple" ... declares no scheduler` on every image of every run
+ * of a project nobody had edited. A profile `init` writes should be one its own graph can honour.
  */
 const PROFILE = {
   note: 'FLUX.2 klein 4B, Apache-2.0: unrestricted commercial use. Set files to the names your ComfyUI installation has.',
@@ -67,7 +70,6 @@ const PROFILE = {
   steps: 4,
   cfg: 1,
   sampler: 'euler',
-  scheduler: 'simple',
   license: 'apache-2.0',
   expect: { vramGb: 5, secPerImage: null },
   files: weightFiles(WEIGHTS),

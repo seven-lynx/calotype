@@ -22,11 +22,11 @@ import { emptyState, fold } from '../src/state.js';
 import { PROFILE, fastClock, makeRoot, read, remove, write } from './tree.js';
 
 /** The seeds and prompts `init`'s own template and grid resolve to, pinned by `test/plan.test.js`. */
-const FIRST_SEED = 752788257012442;
-const SECOND_SEED = 2303586621784840;
+const FIRST_SEED = 699181577982742;
+const SECOND_SEED = 4012455434747627;
 const FIRST_PROMPT = 'a matte black coffee tumbler on a weathered oak desk, soft window light, 35mm film, no text overlays';
-const FIRST_IMAGE = '0001__a-matte-black-coffee-tumbler__s752788257012442';
-const SECOND_IMAGE = '0002__a-cream-knit-sweater__s2303586621784840';
+const FIRST_IMAGE = '0001__a-matte-black-coffee-tumbler__s699181577982742';
+const SECOND_IMAGE = '0002__a-cream-knit-sweater__s4012455434747627';
 
 /**
  * The shape a run speaks in, one line per image: the verb's label, the step's ordinal as the report's
@@ -265,8 +265,13 @@ test('the graph is submitted filled: the prompt, the seed, the size and the prof
 
 test('a render key the graph declares nowhere is named before the first image', async (t) => {
   const root = await project(t);
+  // `init` no longer writes an inert key - a profile it authors has to be one its own graph can
+  // honour - so the project is given one here. The rule under test is that `run` names a render key
+  // the graph cannot read, not that `init` writes one.
+  const file = 'profiles/klein-4b-fp8.json';
+  write(root, { [file]: `${JSON.stringify({ ...JSON.parse(read(root, file)), scheduler: 'simple' }, null, 2)}\n` });
   const { out } = await render(root);
-  // `init` writes `scheduler: simple` and Flux2Scheduler has no such input, so two values of the key
+  // Flux2Scheduler derives its sigmas from steps, width and height, so two values of `scheduler`
   // render one graph: the run says so instead of rendering the key silently.
   assert.match(
     out.join('\n'),
@@ -480,6 +485,11 @@ test('a run killed after image 1 resumes with one submission and two images on d
 
 test('a resume says one line per image it renders, and the report is under them', async (t) => {
   const root = await project(t);
+  // A resume speaks `inertWarnings` and nothing else before its first image - it re-reads the
+  // manifest rather than the template - so a warning to sit above the line needs an inert key, and
+  // `init` no longer writes one.
+  const file = 'profiles/klein-4b-fp8.json';
+  write(root, { [file]: `${JSON.stringify({ ...JSON.parse(read(root, file)), scheduler: 'simple' }, null, 2)}\n` });
   await render(root, ['run'], { engine: scriptedEngine({ die: (step) => step === 2 }) });
 
   const { code, out, err } = await render(root, ['resume'], { engine: scriptedEngine() });

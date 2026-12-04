@@ -8,7 +8,7 @@ import test from 'node:test';
 
 import { readConfig } from '../src/config.js';
 import { init } from '../src/init.js';
-import { loadProfile } from '../src/profiles.js';
+import { loadProfile, RENDER_KEYS } from '../src/profiles.js';
 import { makeRoot, read, remove, write } from './tree.js';
 
 test('init writes what a first doctor can read, and nothing it cannot', (t) => {
@@ -87,4 +87,18 @@ test('an ignore file without a final newline gains one line, not a joined one', 
   write(root, { '.gitignore': 'node_modules/' });
   init({ root });
   assert.equal(read(root, '.gitignore'), 'node_modules/\nruns/\n');
+});
+
+// A render key the shipped graph cannot read moves the seed and changes no node, so `run` names it on
+// every image. When `init` wrote one, the first run of an untouched project was already warning about
+// a file its own author had just written - which is the one warning a fresh project should never see.
+test('the profile init writes carries no render key its own graph cannot honour', (t) => {
+  const root = makeRoot();
+  t.after(() => remove(root));
+  init({ root });
+  const profile = loadProfile(root, 'klein-4b-fp8');
+  const graph = JSON.parse(read(root, 'graphs/flux2.json'));
+  const declared = new Set(Object.keys(graph.declare));
+  const inert = Object.keys(profile).filter((key) => RENDER_KEYS.includes(key) && !declared.has(key));
+  assert.deepEqual(inert, []);
 });
