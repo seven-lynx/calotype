@@ -237,6 +237,9 @@ export async function main(
       const config = readConfig(root);
       const fetch = deps.fetch ?? globalThis.fetch;
       const engine = deps.engine ?? createComfy({ baseUrl: config.engine.url, clock, fetch });
+      // The screen a resume speaks to while it renders, defaulted here for `run`'s reason: this file is
+      // the only place a real stream is reached, so a caller that hands in no `say` - the suite asking
+      // for a report - still gets one array of lines at the end.
       const result = await resume({
         root,
         config,
@@ -244,6 +247,7 @@ export async function main(
         fetch,
         clock,
         signals: deps.signals,
+        say: deps.say ?? streams.out,
         run: typeof opts.run === 'string' ? opts.run : '',
       });
       printLines(streams.out, result.lines);

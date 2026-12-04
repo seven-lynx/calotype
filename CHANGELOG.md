@@ -19,6 +19,8 @@ Headings are [Keep a Changelog](https://keepachangelog.com/1.1.0/) 1.1.0, and ve
 
 ### Added
 
+- print a `step` line per image while `resume` renders, because `run` printed one from its loop at `src/run.js:577` and `resume` called the same `renderStep` at `:867` and threw its answer away: finishing 180 of 200 images after a kill was a blank screen until the report, and the operator could not tell a card that had stopped from one that was still working. `resume` now reads the same `say` seam `run` does - its warnings drained before the first image, one `step` line per image at the edition's ordinal, the report under a blank line - and a caller that hands in no `say` gets the lines back exactly as before.
+
 - record `--skip N[,N]` in a run's log, because `step.skip` was folded, printed and honoured with nothing in the tree that appended one: `0 skipped` was a count no log could move, and a step the operator had decided against came back at every `resume`. The events are appended before the first image, in step order, so the decision reads where it was made; a skip past the edition is exit 3 naming the count, and one that leaves nothing to render is the empty pass `--limit 0` already refuses.
 - print a `step` line per image while `run` renders, because a six-image edition printed nothing for 239.6 s and a hung render looked like a working one; the line carries the `ms` the step's own event records, so the screen and `events.jsonl` are one measurement.
 

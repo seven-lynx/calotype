@@ -16,7 +16,7 @@ import { main } from '../src/cli.js';
 import { EngineError } from '../src/engine/comfyui.js';
 import { readEvents } from '../src/journal.js';
 import { eventsPath, imagesDir, runJsonPath, runsDir } from '../src/paths.js';
-import { run } from '../src/run.js';
+import { run, resume } from '../src/run.js';
 import { PNG_MAGIC, sha256 } from '../src/shots.js';
 import { emptyState, fold } from '../src/state.js';
 import { PROFILE, fastClock, makeRoot, read, remove, write } from './tree.js';
@@ -476,6 +476,54 @@ test('a run killed after image 1 resumes with one submission and two images on d
   );
   assert.match(resumed.out.join('\n'), /^status\s+done$/m);
   assert.match(resumed.out.join('\n'), /2 planned, 2 done, 0 failed, 0 skipped, 0 remaining/);
+});
+
+test('a resume says one line per image it renders, and the report is under them', async (t) => {
+  const root = await project(t);
+  await render(root, ['run'], { engine: scriptedEngine({ die: (step) => step === 2 }) });
+
+  const { code, out, err } = await render(root, ['resume'], { engine: scriptedEngine() });
+  assert.equal(code, 0);
+  assert.deepEqual(err, []);
+
+  // One line, for the one image this verb landed - at the edition's ordinal, because the line names a
+  // file on disk and `0001` is a step the killed run already finished.
+  const said = out.filter((line) => STEP_LINE.test(line));
+  assert.deepEqual(said, ['step  0002  done  0.0 s']);
+  // Above it the graph's own finding, and a blank line between the two: the warnings go out in the order
+  // they were collected, which is the order `run` writes them in.
+  assert.equal(out[0].startsWith('warn  '), true);
+  assert.equal(out[out.indexOf(said[0]) - 1], '', 'a blank line above the first image, as `run` writes it');
+
+  // Under it is the report a resume printed before this step: a blank line, then the fold, unchanged.
+  const tail = out.slice(out.lastIndexOf(said[0]) + 1);
+  assert.deepEqual(tail.slice(0, 2), ['', `run     ${onlyStamp(root)}`]);
+  assert.match(tail.join('\n'), /^status\s+done$/m);
+  assert.match(tail.join('\n'), /2 planned, 2 done, 0 failed, 0 skipped, 0 remaining/);
+});
+
+test('a resume with no say answers with the lines it always did, and no step line among them', async (t) => {
+  const root = await project(t);
+  await render(root, ['run', '--limit', '1'], { engine: scriptedEngine({ version: '0.3.60' }) });
+  const view = answering();
+
+  // The engine asked here is a version the manifest did not record, so this resume has a warning of its
+  // own: it is the line that proves the drain is conditional rather than a line dropped on the floor.
+  const result = await resume({
+    root,
+    engine: scriptedEngine({ version: '0.3.61' }),
+    fetch: view.fetch,
+    clock: fastClock(10),
+  });
+
+  assert.equal(result.code, 0);
+  assert.deepEqual(
+    result.lines.filter((line) => STEP_LINE.test(line)),
+    [],
+    'a verb with no screen says nothing it was not asked to say',
+  );
+  assert.match(result.lines.join('\n'), /^warn {2}the engine is 0\.3\.61/m);
+  assert.match(result.lines.join('\n'), /^status\s+done$/m);
 });
 
 test('a log torn mid-line is a kill a resume finishes, and the fragment stays a warning', async (t) => {
