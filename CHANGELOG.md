@@ -19,6 +19,7 @@ Headings are [Keep a Changelog](https://keepachangelog.com/1.1.0/) 1.1.0, and ve
 
 ### Changed
 
+- store `test/graph.test.js`, `test/plan.test.js` and `test/run.test.js` as LF, because the edit that moved seven pins wrote CRLF over all three and `01abdf4` read as a rewrite.
 - store `src/doctor.js` and `test/doctor.test.js` with LF, because the edit that changed seven lines wrote CRLF over the whole file and `c661eca` read as a rewrite.
 
 ### Fixed
