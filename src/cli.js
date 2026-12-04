@@ -210,6 +210,10 @@ export async function main(
         fetch,
         clock,
         signals: deps.signals,
+        // The screen this verb speaks to while it renders. This file is the only place a real stream
+        // is reached, so the default lives here and not in `run`: a caller that hands in no `say` -
+        // the suite asking for a report - still gets one array of lines at the end.
+        say: deps.say ?? streams.out,
         template: typeof opts.template === 'string' ? opts.template : '',
         vars: typeof opts.vars === 'string' ? opts.vars : '',
         limit: typeof opts.limit === 'string' ? opts.limit : '',

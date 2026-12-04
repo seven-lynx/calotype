@@ -242,6 +242,17 @@ function reasonOf(entry) {
 }
 
 /**
+ * The line an image prints as it lands: the step's own number, the word its own event carries, and
+ * the `ms` that event recorded - formatted, never read from the clock a second time, so the screen
+ * and `events.jsonl` cannot disagree about one step. Four digits is the width the report's table
+ * gives a step, so the ordinal here and the row under it are the same number.
+ */
+function stepLine({ ok, ms }, step) {
+  const at = String(step).padStart(4, '0');
+  return `step  ${at}  ${ok ? 'done' : 'fail'}  ${(ms / 1000).toFixed(1)} s`;
+}
+
+/**
  * One step: start, submit, wait, write, done. The events bracket the work rather than describe it,
  * which is what lets a kill be read: a `step.start` with no answer is a step the log says was
  * underway, and `resume` renders it again.
@@ -250,6 +261,9 @@ function reasonOf(entry) {
  * the counts are for. A plan error or an environment error stops the run instead: the project would
  * fail every remaining step the same way, and a run directory full of identical failures is not a
  * report anyone can act on.
+ *
+ * It answers with what the caller prints: whether its own event says done or fail, and the `ms` that
+ * event recorded - one reading of the clock, shared by the journal and the screen.
  */
 async function renderStep(context, step) {
   const { journal, engine, clock } = context;
@@ -262,14 +276,15 @@ async function renderStep(context, step) {
 
     const entry = await waitFor({ ...context, promptId, step: step.step });
     if (entry.state === 'failed' || entry.state === 'cancelled') {
+      const failed = clock.now() - started;
       journal.append({
         type: 'step.fail',
         step: step.step,
         seed: step.seed,
-        ms: clock.now() - started,
+        ms: failed,
         error: reasonOf(entry),
       });
-      return false;
+      return { ok: false, ms: failed };
     }
 
     const ref = imageRefOf(entry, step.step);
@@ -289,25 +304,27 @@ async function renderStep(context, step) {
       },
     });
 
+    const rendered = clock.now() - started;
     journal.append({
       type: 'step.done',
       step: step.step,
       seed: step.seed,
-      ms: clock.now() - started,
+      ms: rendered,
       image: step.file,
       sha256: shot.sha256,
     });
-    return true;
+    return { ok: true, ms: rendered };
   } catch (error) {
+    const stopped = clock.now() - started;
     journal.append({
       type: 'step.fail',
       step: step.step,
       seed: step.seed,
-      ms: clock.now() - started,
+      ms: stopped,
       error: error.message,
     });
     if (error instanceof PlanError || error instanceof EnvironmentError) throw error;
-    return false;
+    return { ok: false, ms: stopped };
   }
 }
 
@@ -391,6 +408,7 @@ export async function run(options = {}) {
     pollMs = POLL_MS,
     waitMs = WAIT_MS,
     signals = process,
+    say = null,
   } = options;
 
   // A run without an engine is a bug in the caller and not a project error: there is no file the
@@ -447,6 +465,17 @@ export async function run(options = {}) {
   const weights = weightsOf(profile, settings.engine?.home ?? '');
   lines.push(...weights.lines);
 
+  // Everything this run says before its first image - the template's and the graph's findings, a
+  // `--limit` past the edition, the weights - goes out here, in the order it was collected, and only
+  // when there is a screen to say it to. A caller that handed in no `say` gets those lines back in
+  // `lines`, which is what every `run()` before this step did and what `main` then prints.
+  let spoke = false;
+  if (say !== null && lines.length > 0) {
+    for (const line of lines.splice(0)) say(line);
+    say('');
+    spoke = true;
+  }
+
   const manifest = {
     version: RUN_JSON_VERSION,
     tool: TOOL,
@@ -496,7 +525,14 @@ export async function run(options = {}) {
   try {
     journal.append({ type: 'run.start', stamp, planned: total });
     for (const step of edition.steps.slice(0, prefix)) {
-      await renderStep(context, step);
+      const outcome = await renderStep(context, step);
+      // The line belongs to the image that just landed, and it goes here rather than inside
+      // `renderStep`, because `resume` runs that function too: a resumed edition still prints
+      // nothing per image, which is the backlog line this step leaves.
+      if (say !== null) {
+        say(stepLine(outcome, step.step));
+        spoke = true;
+      }
       // Between two images and never inside one: a pause that abandoned the image in flight would
       // leave a `step.start` with no answer, which is the shape of a kill and not of a stop.
       const stop = control.pending(clock.now());
@@ -539,7 +575,10 @@ export async function run(options = {}) {
   if (failure !== null) throw failure;
 
   if (stopped !== null) lines.push(stopLine(stopped, prefix));
-  if (lines.length > 0) lines.push('');
+  // A blank line above the report either way: after the warnings this verb collected, or after the
+  // step lines it has already said - the report is a block, and `run` and `calotype status` are one
+  // implementation of it.
+  if (lines.length > 0 || spoke) lines.push('');
   lines.push(...finished.report.lines);
 
   return {

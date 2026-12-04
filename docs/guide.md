@@ -109,6 +109,11 @@ calotype run --limit 4
 warn  templates/smoke.md:6: "no text overlays" names what is not there, and FLUX.2 has no negative prompt - say what fills the frame instead
 warn  klein-4b-fp8.scheduler is "simple", and graphs/flux2.json declares no scheduler - the key moves the seed and nothing else, so two values of it render one graph
 
+step  0001  done  104.3 s
+step  0002  done  45.1 s
+step  0003  done  45.1 s
+step  0004  done  45.1 s
+
 run     2026-12-03T23-23-46-263Z
 status  partial
 counts  6 planned, 4 done, 0 failed, 0 skipped, 2 remaining
@@ -122,12 +127,15 @@ step  status     file
 0006  pending
 ```
 
-That took 239.6 s of wall clock for four images on this card, and the screen was blank for all of it:
-`run` prints nothing per image, because a step is about 45 s and the first one pays for loading the
-text encoder. What it prints at the end is the report `calotype status` prints - not a summary of it,
-the same lines. `pending` is the fold's word for a step the log has not called done, and `partial` is
-the word for a run that ended over an edition it did not finish: `--limit` rendered the four above and
-left two to `resume`, so `done` would have been the count's contradiction rather than a summary of it.
+That took 239.6 s of wall clock for four images on this card, and the screen said so as it went: a
+`step` line as each image lands, carrying the `ms` the log records for that step - 104.3 s for the
+first, which pays for loading the text encoder, and about 45 s for each one after it. The number on
+the line and the number in `events.jsonl` are one reading of the clock, so a run that has not said
+`0005` yet is a run whose fifth image has not landed. What it prints at the end is the report
+`calotype status` prints - not a summary of it, the same lines. `pending` is the fold's word for a
+step the log has not called done, and `partial` is the word for a run that ended over an edition it
+did not finish: `--limit` rendered the four above and left two to `resume`, so `done` would have been
+the count's contradiction rather than a summary of it.
 
 `--limit` is how a first edition is tried before a whole grid is spent, and the log is the record of
 those four. The other two are `resume`'s:
@@ -152,7 +160,8 @@ step  status     file
 0006  done       0006__a-glass-bud-vase__s4491376680165620.png
 ```
 
-93.6 s for the two. `resume` renders the steps the log does not call done, at the seeds the grid and
+93.6 s for the two, and no line per image: the heartbeat is `run`'s loop, and `resume` says what it
+did when it is done. `resume` renders the steps the log does not call done, at the seeds the grid and
 `run.json` already fixed, so it writes into the same directory and never a second one - and it
 re-reads the template, the grid, the profile and the graph, refusing if any of those four hashes has
 moved since the manifest was written.

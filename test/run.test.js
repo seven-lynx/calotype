@@ -1,6 +1,7 @@
-// `run` is the verb that spends the card, so these tests read what it leaves behind rather than what
-// it printed: two images and two sidecars on a fake engine, a manifest whose counts are the log's
-// fold, and an image that is on disk before the event that claims it.
+// `run` is the verb that spends the card, so these tests mostly read what it leaves behind: two
+// images and two sidecars on a fake engine, a manifest whose counts are the log's fold, and an image
+// that is on disk before the event that claims it. What it says while it renders is read here too -
+// one line per image, carrying the `ms` the log records, above the report `calotype status` prints.
 //
 // No engine, no port, no GPU: `engine` answers from a script and `fetch` answers `/view` with the
 // bytes of a PNG this file built, so the two seams a render has are both in the suite's hands. The
@@ -15,6 +16,7 @@ import { main } from '../src/cli.js';
 import { EngineError } from '../src/engine/comfyui.js';
 import { readEvents } from '../src/journal.js';
 import { eventsPath, imagesDir, runJsonPath, runsDir } from '../src/paths.js';
+import { run } from '../src/run.js';
 import { PNG_MAGIC, sha256 } from '../src/shots.js';
 import { emptyState, fold } from '../src/state.js';
 import { PROFILE, fastClock, makeRoot, read, remove, write } from './tree.js';
@@ -25,6 +27,13 @@ const SECOND_SEED = 2303586621784840;
 const FIRST_PROMPT = 'a matte black coffee tumbler on a weathered oak desk, soft window light, 35mm film, no text overlays';
 const FIRST_IMAGE = '0001__a-matte-black-coffee-tumbler__s752788257012442';
 const SECOND_IMAGE = '0002__a-cream-knit-sweater__s2303586621784840';
+
+/**
+ * The shape a run speaks in, one line per image: the verb's label, the step's ordinal as the report's
+ * table writes it, the word the step's own event carries, and the `ms` that event recorded. The
+ * report's header is `step  status     file`, so the shape is matched and not the prefix.
+ */
+const STEP_LINE = /^step {2}\d{4} {2}(done|fail) {2}\d+\.\d s$/;
 
 function capture() {
   const out = [];
@@ -169,6 +178,47 @@ test('the init edition renders two images and two sidecars, and the manifest cou
   );
 });
 
+test('a run says one line per image, and the report it printed before is under them', async (t) => {
+  const root = await project(t);
+  const { code, out, err } = await render(root);
+  assert.equal(code, 0);
+  assert.deepEqual(err, []);
+
+  // `0.0 s` is this clock's measurement and not a stopped watch: the scripted engine answers `done`
+  // on the first `/history`, so the poll loop never sleeps and the `ms` each event records is zero.
+  const said = out.filter((line) => STEP_LINE.test(line));
+  assert.deepEqual(said, ['step  0001  done  0.0 s', 'step  0002  done  0.0 s']);
+
+  // Under them is the report a run printed before this step: a blank line, then the fold, unchanged.
+  const tail = out.slice(out.lastIndexOf(said[1]) + 1);
+  assert.deepEqual(tail.slice(0, 2), ['', `run     ${onlyStamp(root)}`]);
+  assert.match(tail.join('\n'), /^status\s+done$/m);
+  assert.match(tail.join('\n'), /2 planned, 2 done, 0 failed, 0 skipped, 0 remaining/);
+
+  // The warnings stay above the lines, because a run is read from its findings down: the blocks are
+  // said in the order they were collected and not in the order they were decided.
+  assert.ok(out.indexOf(said[0]) > out.findIndex((line) => line.startsWith('warn  ')));
+  assert.equal(out[out.indexOf(said[0]) - 1], '', 'a blank line above the first image, as before');
+});
+
+test('a run with no say answers with the lines it always did, and no step line among them', async (t) => {
+  const root = await project(t);
+  const view = answering();
+
+  const result = await run({ root, engine: scriptedEngine(), fetch: view.fetch, clock: fastClock(10) });
+
+  assert.equal(result.code, 0);
+  assert.deepEqual(
+    result.lines.filter((line) => STEP_LINE.test(line)),
+    [],
+    'a verb with no screen says nothing it was not asked to say',
+  );
+  // The drain is conditional, so a caller that hands in no `say` keeps the warnings in `lines`: the
+  // answer this verb gave before it had a screen at all.
+  assert.match(result.lines.join('\n'), /^warn {2}templates\/smoke\.md:6:/m);
+  assert.match(result.lines.join('\n'), /^status\s+done$/m);
+});
+
 test('the sidecar beside an image is the record of that image, and its sha256 is the bytes on disk', async (t) => {
   const root = await project(t);
   await render(root, ['run', '--limit', '1']);
@@ -264,6 +314,9 @@ test('a step the engine refused is one image fewer, and the run exits 1 with the
   assert.equal(state.steps[2].status, 'failed');
   assert.equal(state.steps[2].error, 'execution_error: node 7 blew up on step 2');
   assert.match(out.join('\n'), /FAIL {2}0002 {2}execution_error: node 7 blew up on step 2/);
+  // A step that failed still lands a line of its own: the screen says so as it happens, and the
+  // reason is the report's, one block below.
+  assert.ok(out.includes('step  0002  fail  0.0 s'), JSON.stringify(out));
 });
 
 test('an image that cannot land writes no step.done, and the manifest is already on disk', async (t) => {

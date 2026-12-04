@@ -17,6 +17,10 @@ Headings are [Keep a Changelog](https://keepachangelog.com/1.1.0/) 1.1.0, and ve
 
 ## [Unreleased]
 
+### Added
+
+- print a `step` line per image while `run` renders, because a six-image edition printed nothing for 239.6 s and a hung render looked like a working one; the line carries the `ms` the step's own event records, so the screen and `events.jsonl` are one measurement.
+
 ### Changed
 
 - store `src/state.js`, `docs/guide.md`, `docs/cli.md`, `test/state.test.js` and `test/status.test.js` as LF, because the step that added the `partial` word wrote CRLF over all five and `cfc5a2b` read as a 1250-line rewrite; the tracked tree is LF on disk now, so the next step starts from LF rather than from a working copy git had been carrying as CRLF.

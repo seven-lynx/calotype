@@ -186,8 +186,9 @@ kill can leave a step the fold calls underway - never an image the log never men
 Two files land before the first image: `run.json` (the four inputs with their hashes, the profile's
 licence and render hash, the engine's version, the weight files) and `events.jsonl`. `run.json` is
 rewritten after the loop with the counts the fold reports, and with `endedAt` only for a run the log
-says ended. The output is the warnings, then a `stop` line if there was one, then the report
-`calotype status` prints.
+says ended. The output is the warnings, then one `step` line per image as it lands - the step, `done`
+or `fail`, and the `ms` the event recorded for it - then a `stop` line if there was one, then the
+report `calotype status` prints.
 
 - `--limit N` - render a prefix of the edition. A whole number from 1 up; more than the edition holds
   warns and renders all of it.
