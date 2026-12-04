@@ -237,12 +237,16 @@ The fold of a run's log - what the run is, what it counted, and every step with 
 
 ```
 run     2026-12-02T14-31-08-123Z
-status  ended
+status  done
 counts  2 planned, 2 done, 0 failed, 0 skipped, 0 remaining
 
 step  status     file
 0001  done       0001__a-matte-black-coffee-tumbler__s1584392716044863.png
 ```
+
+`status` prints one of seven words: `pending` before the log says the run started, `running`, `paused`,
+`aborted`, `failed`, and then `done` or `partial` - `done` when every planned step is done, `partial`
+when the run ended over an edition it did not finish, which is the log a `run --limit` leaves.
 
 A failed step also prints a `FAIL` line with the reason the engine recorded, and a damaged log prints
 `warn` lines: the final line torn by a kill is dropped with a warning, an earlier line that is not an

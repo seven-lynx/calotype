@@ -68,6 +68,12 @@ const HALF = [
   { type: 'step.done', step: 3, seed: 44, image: '0003__c__s44.png' },
 ];
 
+/**
+ * The same edition closed by `--limit`: the run ended and four of the six steps are a `resume`'s. It is
+ * the log `docs/guide.md:112-114` printed as `status  done` until a partial edition had a word.
+ */
+const LIMITED = [...HALF, { type: 'run.end' }];
+
 test('status on a half-finished run names the 3 remaining steps and exits 0', async (t) => {
   const root = logged(project(t), HALF);
   const { code, out, err, engine } = await report(root);
@@ -88,6 +94,24 @@ test('status on a half-finished run names the 3 remaining steps and exits 0', as
     '0005  pending',
     '0006  pending',
   ]);
+});
+
+test('a run that ended over a half edition reads partial, in text and in --json', async (t) => {
+  const root = logged(project(t), LIMITED);
+  const { code, out, err } = await report(root);
+
+  assert.equal(code, 0);
+  assert.deepEqual(err, []);
+  assert.equal(out[1], 'status  partial');
+  assert.equal(out[2], 'counts  6 planned, 3 done, 0 failed, 0 skipped, 3 remaining');
+  assert.equal(out.includes('0006  done'), false);
+
+  // The document a script reads carries the same distinction, because a script cannot ask a question
+  // the page was written to answer.
+  const other = logged(project(t), LIMITED);
+  const document = JSON.parse((await report(other, ['status', '--json'])).out.join('\n'));
+  assert.equal(document.status, 'partial');
+  assert.equal(document.counts.pending, 3);
 });
 
 test('a resumed run is one line under the same head, not a second report', async (t) => {

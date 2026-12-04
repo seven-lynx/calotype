@@ -26,6 +26,7 @@ Headings are [Keep a Changelog](https://keepachangelog.com/1.1.0/) 1.1.0, and ve
 
 - re-pin the seeds `plan` prints and `run` submits to the weights `init` now writes, because `14-live/01-names` moved two render keys: the suite reads 389 pass and 0 fail where it read 382 and 7.
 - warn against the card's free memory as well as its total, so a profile that outgrows what is left of it is caught before the driver streams the rest from RAM.
+- call a `--limit` run `partial` rather than `done`, because `run.end` closes the run and not the edition: `docs/guide.md` printed `status  done` above `2 remaining`, and `docs/cli.md` documented a `status  ended` the fold has no word for.
 
 ### Docs
 

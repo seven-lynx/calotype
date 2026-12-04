@@ -175,7 +175,12 @@ function applyStep(state, event, status) {
 export function runStatus(state) {
   if (state.run.aborted) return 'aborted';
   if (stepList(state).some((step) => step.status === 'failed')) return 'failed';
-  if (state.run.closed) return 'done';
+  if (state.run.closed) {
+    // `run.end` closes the run, and not the edition: `--limit` renders a prefix and leaves the rest to
+    // a `resume`, so a closed run with steps still pending is `partial`. `done` here would sit above a
+    // count that contradicts it, which is the pair `docs/guide.md` printed for a `--limit` run.
+    return state.counts.pending > 0 ? 'partial' : 'done';
+  }
   if (state.run.paused) return 'paused';
   if (state.run.started) return 'running';
   return 'pending';

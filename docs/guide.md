@@ -110,7 +110,7 @@ warn  templates/smoke.md:6: "no text overlays" names what is not there, and FLUX
 warn  klein-4b-fp8.scheduler is "simple", and graphs/flux2.json declares no scheduler - the key moves the seed and nothing else, so two values of it render one graph
 
 run     2026-12-03T23-23-46-263Z
-status  done
+status  partial
 counts  6 planned, 4 done, 0 failed, 0 skipped, 2 remaining
 
 step  status     file
@@ -125,7 +125,9 @@ step  status     file
 That took 239.6 s of wall clock for four images on this card, and the screen was blank for all of it:
 `run` prints nothing per image, because a step is about 45 s and the first one pays for loading the
 text encoder. What it prints at the end is the report `calotype status` prints - not a summary of it,
-the same lines. `pending` is the fold's word for a step the log has not called done.
+the same lines. `pending` is the fold's word for a step the log has not called done, and `partial` is
+the word for a run that ended over an edition it did not finish: `--limit` rendered the four above and
+left two to `resume`, so `done` would have been the count's contradiction rather than a summary of it.
 
 `--limit` is how a first edition is tried before a whole grid is spent, and the log is the record of
 those four. The other two are `resume`'s:

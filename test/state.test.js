@@ -112,9 +112,22 @@ test('a pause holds until a resume, and a resume is not a second report', () => 
   assert.equal(resumed.run.resumes, 1);
   assert.equal(resumed.counts.planned, 1);
 
-  const ended = fold([{ seq: 4, type: 'run.end' }], resumed);
+  // The step has to be rendered for the end to be a whole edition: a log closed over pending steps
+  // is `partial`, which is the next test's subject and not this one's.
+  const ended = fold([{ seq: 4, type: 'step.done', step: 1 }, { seq: 5, type: 'run.end' }], resumed);
   assert.equal(runStatus(ended), 'done');
-  assert.equal(ended.nextSeq, 5);
+  assert.equal(ended.nextSeq, 6);
+});
+
+test('an edition closed over pending steps is partial, not done', () => {
+  const limited = fold([
+    { seq: 1, type: 'run.start', planned: 6 },
+    { seq: 2, type: 'step.done', step: 1 },
+    { seq: 3, type: 'step.done', step: 2 },
+    { seq: 4, type: 'run.end' },
+  ]);
+  assert.equal(runStatus(limited), 'partial', "`run.end` closes the run, and four steps are a resume's");
+  assert.equal(limited.counts.pending, 4);
 });
 
 test('an abort outranks a failure, which outranks an ending', () => {
