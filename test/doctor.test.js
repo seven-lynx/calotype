@@ -55,7 +55,20 @@ test('a profile that expects more memory than the card has is a warning with a n
   });
   const result = await doctor({ root, engine: fakeEngine(), live: true, fetch: noFetch, profile: 'heavy' });
   assert.equal(result.code, 0);
-  assert.match(text(result), /^warn\s+vram\s+.*expects about 9 GiB/m);
+  assert.match(text(result), /^warn\s+vram\s+8\.0 GiB total, 7\.0 GiB free - heavy expects about 9 GiB/m);
+});
+
+// The card is one number and the budget is another. A driver turns the sysmem fallback on when the
+// free memory runs out and not when the total does, so a profile that fits on the card and not in
+// what is left of it streams too - and that is the ten-times slowdown `docs/install.md:68` warns a
+// renderer about. Both numbers stay in the line, because the reader checks one against the other.
+test('a profile that outgrows what is free warns, though it fits on the card', async (t) => {
+  const root = project(t, {
+    'profiles/full.json': `${JSON.stringify({ ...PROFILE, name: 'full', expect: { vramGb: 7.5, secPerImage: null } }, null, 2)}\n`,
+  });
+  const result = await doctor({ root, engine: fakeEngine(), live: true, fetch: noFetch, profile: 'full' });
+  assert.equal(result.code, 0);
+  assert.match(text(result), /^warn\s+vram\s+8\.0 GiB total, 7\.0 GiB free - full expects about 7\.5 GiB/m);
 });
 
 test('a non-commercial profile stops the run before it starts', async (t) => {

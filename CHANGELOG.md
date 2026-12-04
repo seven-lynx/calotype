@@ -17,6 +17,10 @@ Headings are [Keep a Changelog](https://keepachangelog.com/1.1.0/) 1.1.0, and ve
 
 ## [Unreleased]
 
+### Fixed
+
+- warn against the card's free memory as well as its total, so a profile that outgrows what is left of it is caught before the driver streams the rest from RAM.
+
 ### Docs
 
 - keep a changelog, one line per commit, so the history reads without git (backfilled from the fifty commits that built `0.1.0`).

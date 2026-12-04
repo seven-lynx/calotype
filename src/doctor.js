@@ -119,7 +119,13 @@ export async function doctor(options = {}) {
       if (stats.vramTotal > 0) {
         const message = `${gib(stats.vramTotal)} GiB total, ${gib(stats.vramFree)} GiB free`;
         const wants = Number(loaded?.expect?.vramGb ?? 0);
-        if (wants > 0 && wants > stats.vramTotal / GIB) {
+        // The budget is the smaller of the two numbers. A driver turns the sysmem fallback on when
+        // free memory runs out and not when the total does, so a profile that fits on the card and
+        // not in what is left of it streams too - same card, ten times the time. An engine that
+        // reports no free figure is compared with its total, because `0 free` is a full card only
+        // when the number is real.
+        const budget = stats.vramFree > 0 ? stats.vramFree : stats.vramTotal;
+        if (wants > 0 && wants > budget / GIB) {
           add('warn', 'vram', `${message} - ${loaded.name} expects about ${wants} GiB, so part of it will stream from system RAM`);
         } else {
           add('ok', 'vram', message);
